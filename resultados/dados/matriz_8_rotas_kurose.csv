@@ -1,0 +1,9 @@
+id_rota,codigo,d_proc_rtt_ms,d_fila_rtt_ms,d_trans_rtt_ms,d_prop_rtt_ms,atraso_ida_ms,atraso_volta_ms,rtt_medio_ms,jitter_std_ms,perda_nominal_pct,rtt_esperado_min_ms,rtt_esperado_max_ms,abaixo_limiar_250ms
+1,Rota 1 (Fibra + 4G/LTE),33.6,16.6,0.79,1.27,25.78,26.48,52.26,5.09,0.92,40.0,65.0,True
+2,Rota 2 (Starlink no Navio),42.6,40.6,0.69,9.34,46.29,46.94,93.23,13.44,2.41,75.0,120.0,True
+3,Rota 3 (Ponte Starlink FPSO),54.6,52.6,1.34,9.41,58.35,59.6,117.95,14.32,3.18,90.0,150.0,True
+4,Rota 4 (Assimétrica QoS Direta),95.4,28.6,0.71,5.31,39.98,90.04,130.02,10.16,1.66,110.0,145.0,True
+5,Rota 5 (Assimétrica Inversa),95.3,28.6,0.76,5.31,84.99,44.98,129.97,10.16,1.66,110.0,145.0,True
+6,Rota 6 (Direta no FPSO),28.6,5.0,0.15,1.21,17.42,17.54,34.95,1.17,0.12,30.0,90.0,True
+7,Rota 7 (4G/5G Costeiro),24.6,11.6,0.51,0.11,18.18,18.64,36.81,3.55,0.52,25.0,50.0,True
+8,Rota 8 (Fail-Safe Local),3.0,1.0,0.13,0.01,2.01,2.13,4.14,0.32,0.02,1.0,5.0,True
