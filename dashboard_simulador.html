@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HackIES 2026 · D01 BRS Robótica Submarina — Simulador de Arquitetura e Fail-Safe de ROV</title>
+  <title>HackIES 2026 · D01 BRS Robótica Submarina — Simulador Opção 1 vs. Opção 2</title>
   <style>
     :root {
       --bg: #070d19;
@@ -17,7 +17,6 @@
       --amber: #f59e0b;
       --orange: #f97316;
       --rose: #f43f5e;
-      --indigo: #818cf8;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -25,7 +24,7 @@
       background: radial-gradient(circle at top, #0f1e3a 0%, var(--bg) 70%);
       color: var(--text);
       min-height: 100vh;
-      padding: 18px 22px;
+      padding: 16px 20px;
     }
     header {
       display: flex;
@@ -34,32 +33,18 @@
       align-items: center;
       gap: 12px;
       padding: 14px 20px;
-      background: rgba(15, 23, 42, 0.9);
+      background: rgba(15, 23, 42, 0.92);
       border: 1px solid var(--border);
       border-radius: 12px;
-      margin-bottom: 16px;
+      margin-bottom: 14px;
     }
-    .brand h1 {
-      font-size: 1.18rem;
-      font-weight: 700;
-      color: #f8fafc;
-      letter-spacing: -0.01em;
-    }
-    .brand p {
-      font-size: 0.82rem;
-      color: var(--cyan);
-      margin-top: 3px;
-    }
-    .badges {
-      display: flex;
-      gap: 10px;
-      align-items: center;
-      flex-wrap: wrap;
-    }
+    .brand h1 { font-size: 1.15rem; font-weight: 700; color: #f8fafc; }
+    .brand p { font-size: 0.8rem; color: var(--cyan); margin-top: 3px; }
+    .badges { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
     .badge {
       padding: 6px 12px;
       border-radius: 999px;
-      font-size: 0.76rem;
+      font-size: 0.75rem;
       font-weight: 600;
       border: 1px solid var(--border);
       background: #1e293b;
@@ -70,77 +55,59 @@
 
     .grid-main {
       display: grid;
-      grid-template-columns: 360px 1fr 370px;
-      gap: 16px;
+      grid-template-columns: 370px 1fr 370px;
+      gap: 14px;
     }
-    @media (max-width: 1280px) {
-      .grid-main { grid-template-columns: 1fr; }
-    }
+    @media (max-width: 1280px) { .grid-main { grid-template-columns: 1fr; } }
     .card {
       background: rgba(15, 23, 42, 0.92);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 16px;
+      padding: 15px;
       display: flex;
       flex-direction: column;
-      gap: 13px;
+      gap: 11px;
     }
     .card-title {
-      font-size: 0.88rem;
+      font-size: 0.84rem;
       text-transform: uppercase;
       letter-spacing: 0.06em;
       color: var(--cyan);
       font-weight: 700;
       border-bottom: 1px solid var(--border);
-      padding-bottom: 8px;
+      padding-bottom: 7px;
       display: flex;
       justify-content: space-between;
       align-items: center;
     }
-    .control-group {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-    }
+    .control-group { display: flex; flex-direction: column; gap: 4px; }
     .control-group label {
-      font-size: 0.8rem;
+      font-size: 0.78rem;
       color: var(--muted);
       display: flex;
       justify-content: space-between;
     }
-    .control-group label strong {
-      color: #f8fafc;
-    }
-    select, input[type="range"], button {
-      width: 100%;
-    }
+    .control-group label strong { color: #f8fafc; }
+    select, input[type="range"], button { width: 100%; }
     select {
       background: #0b1324;
       color: #f8fafc;
       border: 1px solid #334155;
       border-radius: 8px;
-      padding: 8px 10px;
-      font-size: 0.82rem;
+      padding: 7px 10px;
+      font-size: 0.8rem;
     }
-    input[type="range"] {
-      accent-color: var(--cyan);
-      cursor: pointer;
-    }
-    .btn-row {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
-    }
+    input[type="range"] { accent-color: var(--cyan); cursor: pointer; }
+    .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
     button {
-      padding: 9px 12px;
+      padding: 8px 10px;
       border-radius: 8px;
       border: 1px solid #334155;
       background: #1e293b;
       color: #f8fafc;
-      font-size: 0.78rem;
+      font-size: 0.76rem;
       font-weight: 600;
       cursor: pointer;
-      transition: all 0.15s ease;
     }
     button:hover { background: #334155; }
     button.danger {
@@ -148,556 +115,356 @@
       border-color: rgba(244, 63, 94, 0.5);
       color: #fda4af;
     }
-    button.danger.active {
-      background: #e11d48;
-      color: white;
-    }
+    button.danger.active { background: #e11d48; color: white; }
     button.primary {
       background: rgba(56, 189, 248, 0.18);
       border-color: rgba(56, 189, 248, 0.5);
       color: #7dd3fc;
     }
-
-    .kpi-grid {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 10px;
-    }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; }
     .kpi {
       background: var(--panel-alt);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 10px 12px;
+      padding: 9px 11px;
     }
-    .kpi span {
-      font-size: 0.72rem;
-      color: var(--muted);
-      display: block;
-    }
-    .kpi strong {
-      font-size: 1.22rem;
-      margin-top: 3px;
-      display: block;
-      color: #f8fafc;
-    }
-    .kpi small {
-      font-size: 0.7rem;
-      color: var(--cyan);
-    }
-
-    .topology-box {
-      background: #081021;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 14px;
-    }
-    .route-desc {
-      font-size: 0.78rem;
+    .kpi span { font-size: 0.7rem; color: var(--muted); display: block; }
+    .kpi strong { font-size: 1.15rem; margin-top: 2px; display: block; color: #f8fafc; }
+    .kpi small { font-size: 0.68rem; color: var(--cyan); }
+    .route-desc, .hw-box {
+      font-size: 0.75rem;
       line-height: 1.45;
       background: rgba(30, 41, 59, 0.55);
-      padding: 10px 12px;
+      padding: 9px 11px;
       border-radius: 8px;
       border-left: 3px solid var(--cyan);
     }
-
-    .fsm-stages {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
+    .hw-box { border-left-color: var(--emerald); }
+    canvas {
+      width: 100%;
+      height: 175px;
+      background: #081021;
+      border: 1px solid var(--border);
+      border-radius: 8px;
     }
+    .fsm-stages { display: flex; flex-direction: column; gap: 7px; }
     .stage {
-      padding: 10px 12px;
+      padding: 9px 11px;
       border-radius: 8px;
       border: 1px solid var(--border);
       background: #0b1324;
-      opacity: 0.48;
-      transition: all 0.2s ease;
+      opacity: 0.45;
     }
-    .stage.active {
-      opacity: 1;
-      transform: translateX(3px);
-    }
+    .stage.active { opacity: 1; }
     .stage.s0.active { border-color: var(--emerald); background: rgba(16, 185, 129, 0.14); }
     .stage.s1.active { border-color: var(--amber); background: rgba(245, 158, 11, 0.15); }
     .stage.s2.active { border-color: var(--orange); background: rgba(249, 115, 22, 0.16); }
     .stage.s3.active { border-color: var(--rose); background: rgba(244, 63, 94, 0.18); }
-    .stage h4 { font-size: 0.82rem; margin-bottom: 3px; }
-    .stage p { font-size: 0.73rem; color: var(--muted); line-height: 1.35; }
-
-    .qos-bars {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .qos-item {
-      background: #0b1324;
-      padding: 8px 10px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-    }
-    .qos-header {
-      display: flex;
-      justify-content: space-between;
-      font-size: 0.75rem;
-      margin-bottom: 5px;
-    }
-    .progress {
-      width: 100%;
-      height: 7px;
-      background: #1e293b;
-      border-radius: 999px;
-      overflow: hidden;
-    }
-    .progress > div {
-      height: 100%;
-      transition: width 0.25s ease;
-    }
-    canvas {
-      width: 100%;
-      height: 190px;
-      background: #081021;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-    }
-    .equation-box {
-      font-size: 0.76rem;
-      background: #0b1324;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 10px 12px;
-      line-height: 1.5;
-    }
+    .stage h4 { font-size: 0.8rem; margin-bottom: 2px; }
+    .stage p { font-size: 0.71rem; color: var(--muted); line-height: 1.32; }
   </style>
 </head>
 <body>
   <header>
     <div class="brand">
       <h1>HACKIES 2026 · DESAFIO 1 (D01) — BRS ROBÓTICA SUBMARINA</h1>
-      <p>Bancada de Simulação em Tempo Real: Matriz de 8 Rotas, Engenharia QoS (UDP/TCP) e Máquina de Estados Edge Fail-Safe</p>
+      <p>Simulador de Dimensionamento Físico (Opção 1 vs. Opção 2), Matriz de 8 Rotas, H.265 Kiloview S2 e Rota 8 Local</p>
     </div>
     <div class="badges">
-      <span id="badgeRota" class="badge ok">Rota 1 Ativa (Fibra + 4G/LTE)</span>
-      <span id="badgeSla" class="badge ok">SLA Latência: VALIDADO (&le; 250 ms)</span>
-      <span id="badgeFsm" class="badge ok">FSM: Estágio 0 (Normal OCC)</span>
+      <span id="badgeOpcao" class="badge ok">Opção 1 (CAPEX R$ 12.882)</span>
+      <span id="badgeRota" class="badge ok">Rota 1 Ativa (RTT WAN: 60 ms)</span>
+      <span id="badgeFsm" class="badge ok">FSM Rota 8: Estágio 0 (OCC Ativo)</span>
     </div>
   </header>
 
   <div class="grid-main">
-    <!-- COLUNA 1: CONTROLES OPERACIONAIS E INJEÇÃO DE FALHAS -->
+    <!-- COLUNA 1 -->
     <div class="card">
       <div class="card-title">
-        <span>1. Parâmetros e Injeção de Estresse</span>
-        <small id="modoAutoLabel" style="color:#34d399;">SD-WAN AUTO</small>
+        <span>1. Escolha de Arquitetura Física</span>
+        <small id="lblCapex" style="color:#34d399;">R$ 12.882,00</small>
       </div>
 
       <div class="control-group">
-        <label>
-          <span>Modo de Seleção de Rota</span>
-          <strong id="labelModoRota">Automático (SD-WAN)</strong>
-        </label>
-        <select id="selectRota">
-          <option value="auto">SD-WAN Automático (c/ Histerese 10s)</option>
-          <option value="1">Forçar Rota 1 — Fibra Submarina + 4G/LTE</option>
-          <option value="2">Forçar Rota 2 — Satélite LEO (Starlink no Navio)</option>
-          <option value="3">Forçar Rota 3 — Ponte Starlink no FPSO + 4G/LTE</option>
-          <option value="4">Forçar Rota 4 — Assimétrica QoS (Ida 4G / Volta LEO)</option>
-          <option value="5">Forçar Rota 5 — Assimétrica Inversa (Ida LEO / Volta 4G)</option>
-          <option value="6">Forçar Rota 6 — Lançamento Direto do Convés FPSO</option>
-          <option value="7">Forçar Rota 7 — 4G/5G Costeiro Direto (Águas Rasas)</option>
-          <option value="8">Forçar Rota 8 — Fail-Safe Local de Borda (&lt; 5 ms)</option>
+        <label><span>Configuração de Hardware</span><strong id="lblOpNome">Opção 1 (Custo Mínimo)</strong></label>
+        <select id="selectOpcao" onchange="atualizarSimulacao()">
+          <option value="1">Opção 1 — Custo Mínimo + Encoder H.265 (R$ 12.882)</option>
+          <option value="2">Opção 2 — Alta Margem e Resiliência Offshore (R$ 32.863)</option>
+          <option value="2B">Opção 2B — Industrial + 2x Starlink Standard (R$ 20.563)</option>
         </select>
       </div>
 
       <div class="control-group">
-        <label>
-          <span>Distância Navio RSV &harr; FPSO</span>
-          <strong id="valDist">8.5 km (Raio 4G &le; 20 km)</strong>
-        </label>
-        <input type="range" id="sliderDist" min="0.5" max="28" step="0.5" value="8.5" />
+        <label><span>Seleção de Rota (Matriz D01)</span><strong id="lblModoRota">SD-WAN Automático</strong></label>
+        <select id="selectRota" onchange="atualizarSimulacao()">
+          <option value="auto">SD-WAN Automático (c/ Histerese)</option>
+          <option value="1">Rota 1 — Fibra Submarina + 4G/LTE Offshore</option>
+          <option value="2">Rota 2 — Satélite LEO (Starlink no RSV)</option>
+          <option value="3">Rota 3 — Ponte Starlink no FPSO + 4G/LTE</option>
+          <option value="4">Rota 4 — Assimétrica (Ida 4G / Volta LEO)</option>
+          <option value="5">Rota 5 — Assimétrica Inversa (Ida LEO / Volta 4G)</option>
+          <option value="6F">Rota 6-Fibra — Direta no FPSO (Fibra Submarina)</option>
+          <option value="6L">Rota 6-LEO — Direta no FPSO (Alternativa LEO)</option>
+          <option value="7">Rota 7 — 4G/5G Costeiro Direto</option>
+          <option value="8">Rota 8 — Fail-Safe Local de Borda (&lt; 5 ms)</option>
+        </select>
       </div>
 
       <div class="control-group">
-        <label>
-          <span>Perda de Pacotes no Enlace 4G/LTE</span>
-          <strong id="valLoss">0.5 % (Limiar SD-WAN: 8%)</strong>
-        </label>
-        <input type="range" id="sliderLoss" min="0" max="25" step="0.5" value="0.5" />
+        <label><span>Perfil de Demanda de Upload</span><strong id="lblCenUpload">Elevado (18,20 Mbps H.265)</strong></label>
+        <select id="selectCenario" onchange="atualizarSimulacao()">
+          <option value="red">Cenário Reduzido (H.265: 3,60 Mbps | H.264: 5,23 Mbps)</option>
+          <option value="int">Cenário Intermediário (H.265: 8,80 Mbps | H.264: 13,20 Mbps)</option>
+          <option value="elev" selected>Cenário Elevado (H.265: 18,20 Mbps | H.264: 29,29 Mbps)</option>
+        </select>
       </div>
 
       <div class="control-group">
-        <label>
-          <span>Capacidade Disponível de Upload (RSV &rarr; OCC)</span>
-          <strong id="valBw">10.0 Mbps (Mín. Nominal: 6 Mbps)</strong>
-        </label>
-        <input type="range" id="sliderBw" min="1.5" max="15.0" step="0.5" value="10.0" />
+        <label><span>Distância Navio RSV &harr; FPSO</span><strong id="valDist">10.0 km (Raio 4G &le; 20 km)</strong></label>
+        <input type="range" id="sliderDist" min="1" max="28" step="0.5" value="10.0" />
       </div>
 
       <div class="control-group">
-        <label>
-          <span>Jitter Injetado na WAN (&sigma;)</span>
-          <strong id="valJitter">&plusmn; 3.5 ms</strong>
-        </label>
-        <input type="range" id="sliderJitter" min="0.5" max="35.0" step="0.5" value="3.5" />
+        <label><span>Perda de Pacotes 4G Injetada</span><strong id="valLoss">0.3 %</strong></label>
+        <input type="range" id="sliderLoss" min="0" max="20" step="0.5" value="0.3" />
       </div>
 
-      <div class="card-title" style="margin-top:4px;">
-        <span>Cenários Rápidos de Validação</span>
-      </div>
-      <div class="btn-row">
-        <button class="primary" onclick="aplicarCenario('nominal')">Cenário 1: Nominal (&lt;20 km)</button>
-        <button class="primary" onclick="aplicarCenario('aguas_abertas')">Cenário 2: Águas Abertas (&gt;20 km)</button>
-        <button class="primary" onclick="aplicarCenario('rompimento_fibra')">Cenário 3: Rompimento Fibra FPSO</button>
-        <button class="primary" onclick="aplicarCenario('split_qos')">Cenário 4: Split-Traffic (Rota 4)</button>
-      </div>
+      <div class="hw-box" id="boxEquipamentos"></div>
+
       <button id="btnBlackout" class="danger" onclick="toggleBlackout()">
-        SIMULAR QUEDA TOTAL DA WAN (TESTAR WATCHDOG FAIL-SAFE)
+        SIMULAR QUEDA TOTAL DA WAN (TESTAR WATCHDOG 1,50 s — ROTA 8)
       </button>
-
-      <div class="equation-box" id="boxKurose">
-        <strong>Equação de Kurose (RTT Atual):</strong><br/>
-        d<sub>fim_a_fim</sub> = d<sub>proc</sub> + d<sub>fila</sub> + d<sub>trans</sub> + d<sub>prop</sub>
-      </div>
     </div>
 
-    <!-- COLUNA 2: TOPOLOGIA, TELEMETRIA E GRÁFICO DE LATÊNCIA -->
+    <!-- COLUNA 2 -->
     <div class="card">
       <div class="card-title">
-        <span>2. Monitoramento Fim a Fim (OCC Macaé &harr; Topside RSV &harr; ROV)</span>
-        <small id="clockSim">Pulso Heartbeat UDP: 10 Hz (DSCP 46 EF)</small>
+        <span>2. Métricas de Dimensionamento (Fronteira WAN vs. Trecho Local)</span>
+        <small id="lblFailover">Failover WAN: 2,0 s (BFD)</small>
       </div>
 
       <div class="kpi-grid">
         <div class="kpi">
-          <span>Latência Fim a Fim (RTT)</span>
-          <strong id="kpiRtt">52.3 ms</strong>
-          <small id="kpiRttSub">Meta: &le; 250 ms (OCC Macaé)</small>
+          <span>RTT WAN (OCC &harr; Sup.)</span>
+          <strong id="kpiRttWan">60.0 ms</strong>
+          <small id="kpiRttSub">d_proc,HW: 2,80 ms</small>
         </div>
         <div class="kpi">
-          <span>Se OCC fosse na Europa</span>
-          <strong id="kpiEuropa" style="color:#fb923c;">152.3 ms</strong>
-          <small>+100 ms cabo submarino 10.000 km</small>
+          <span>Capacidade Upload Útil</span>
+          <strong id="kpiCapUp">20.0 Mbps</strong>
+          <small id="kpiAtende">Atende H.265 (18,2 Mbps)</small>
         </div>
         <div class="kpi">
-          <span>Vídeo Principal (UDP RTP)</span>
-          <strong id="kpiVideo">1080p60</strong>
-          <small id="kpiVideoSub">Taxa: 6.2 Mbps (WebRTC)</small>
+          <span>BDP (R &times; RTT / 8)</span>
+          <strong id="kpiBdp">136.5 kB</strong>
+          <small id="kpiCodec">d_codec H.265: 17,0 ms</small>
         </div>
         <div class="kpi">
-          <span>Distância ROV &harr; Riser</span>
-          <strong id="kpiDistRov">1.20 m</strong>
-          <small id="kpiModoRov">Pilotagem Manual Remota</small>
+          <span>Trecho Local (Fora WAN)</span>
+          <strong id="kpiLocal">1.55 ms</strong>
+          <small id="kpiFathom">Fathom-X: 80 Mbps</small>
         </div>
       </div>
 
-      <div class="route-desc" id="routeDescBox">
-        <strong>Rota 1 (Fibra + 4G/LTE):</strong><br/>
-        &bull; <b>IDA (Comandos UDP):</b> OCC Macaé &rarr; Fibra Submarina &rarr; FPSO &rarr; 4G/LTE &rarr; Navio RSV &rarr; Cabo Umbilical &rarr; ROV<br/>
-        &bull; <b>VOLTA (Vídeo/Telemetria):</b> ROV &rarr; Cabo Umbilical &rarr; Navio RSV &rarr; 4G/LTE &rarr; FPSO &rarr; Fibra Submarina &rarr; OCC Macaé
-      </div>
+      <div class="route-desc" id="routeDescBox"></div>
 
-      <canvas id="chartRtt" width="680" height="195"></canvas>
+      <canvas id="chartRtt" width="680" height="175"></canvas>
 
-      <div class="card-title">
-        <span>3. Engenharia de Tráfego e Filas de Prioridade (QoS DiffServ)</span>
-        <small>Segregação UDP (Tempo Real) vs. TCP (Confiável)</small>
-      </div>
-
-      <div class="qos-bars">
-        <div class="qos-item">
-          <div class="qos-header">
-            <span><b>Prioridade 1 (Crítica — UDP DSCP 46 EF):</b> Comandos Joystick + Heartbeat</span>
-            <span id="lblQos1" style="color:#34d399;">0.45 Mbps | Fila: 1.4 ms (Sem competição)</span>
-          </div>
-          <div class="progress"><div id="barQos1" style="width:18%; background:#10b981;"></div></div>
-        </div>
-        <div class="qos-item">
-          <div class="qos-header">
-            <span><b>Prioridade 2 (Alta — UDP RTP/WebRTC AF41):</b> Vídeo Principal + Sonar Frontal</span>
-            <span id="lblQos2" style="color:#38bdf8;">6.20 Mbps | 1080p60 Adaptativo</span>
-          </div>
-          <div class="progress"><div id="barQos2" style="width:62%; background:#38bdf8;"></div></div>
-        </div>
-        <div class="qos-item">
-          <div class="qos-header">
-            <span><b>Prioridade 3 (Média — UDP/TCP):</b> Vídeo Secundário + Sensores Auxiliares</span>
-            <span id="lblQos3" style="color:#fbbf24;">1.40 Mbps | Amostragem Nominal</span>
-          </div>
-          <div class="progress"><div id="barQos3" style="width:28%; background:#f59e0b;"></div></div>
-        </div>
-        <div class="qos-item">
-          <div class="qos-header">
-            <span><b>Prioridade 4 (Baixa — TCP Best-Effort):</b> Relatórios de Inspeção e Logs</span>
-            <span id="lblQos4" style="color:#94a3b8;">1.95 Mbps | Transferência em 2º Plano</span>
-          </div>
-          <div class="progress"><div id="barQos4" style="width:35%; background:#64748b;"></div></div>
-        </div>
-      </div>
+      <div class="route-desc" id="equacoesBox" style="border-left-color:#a855f7;"></div>
     </div>
 
-    <!-- COLUNA 3: MÁQUINA DE ESTADOS FINITOS (FSM) DO EDGE FAIL-SAFE -->
+    <!-- COLUNA 3 -->
     <div class="card">
       <div class="card-title">
-        <span>4. Máquina de Estados (Edge Fail-Safe)</span>
-        <small id="lblWatchdog">Watchdog: 0.0 s</small>
+        <span>3. Contingência Local na Superfície (Rota 8)</span>
+        <small id="lblWatchdog">Watchdog: 0.0 s / 1.50 s</small>
       </div>
 
       <div class="fsm-stages">
         <div id="stage0" class="stage s0 active">
-          <h4>ESTÁGIO 0 — Operação Remota Normal (Verde)</h4>
-          <p>Heartbeat UDP ativo (&lt; 0,5 s) e RTT &le; 250 ms. Comando integral com o piloto no OCC em Macaé.</p>
+          <h4>ESTÁGIO 0 — Teleoperação WAN Ativa (OCC Macaé)</h4>
+          <p>Fluxo de comandos UDP (DSCP 46 EF, 0,6875 Mbps dim.) com Sequence Number e Timestamp ativos.</p>
         </div>
         <div id="stage1" class="stage s1">
-          <h4>ESTÁGIO 1 — Hovering em Malha Fechada (&gt; 0,5 s)</h4>
-          <p>Congela propulsores manuais e ativa <b>Auto-Depth</b> (pressão) e <b>Auto-Heading</b> (bússola) localmente no Topside.</p>
+          <h4>ESTÁGIO 1 — Monitoramento / Alerta de Degradação (&gt; 0,5 s)</h4>
+          <p>SD-WAN avalia RTT, jitter e perda. Na Opção 2, o Hot Failover (&lt; 0,2 s) comuta antes de afetar o ROV.</p>
         </div>
         <div id="stage2" class="stage s2">
-          <h4>ESTÁGIO 2 — Estacionamento &amp; Recuo Seguro (&gt; 1,8 s)</h4>
-          <p>Gatilho de contingência (1,5 s a 2,0 s s/ heartbeat): afasta o ROV de 2 a 3 m da estrutura submarina em malha local.</p>
+          <h4>ESTÁGIO 2 — Gatilho Watchdog (1,50 s s/ Heartbeat &rarr; Rota 8)</h4>
+          <p>Bloqueia instruções parciais e aciona estacionamento dinâmico local (Auto-Depth / Auto-Heading &lt; 5 ms).</p>
         </div>
         <div id="stage3" class="stage s3">
-          <h4>ESTÁGIO 3 — Handover Local de Convés (&gt; 15,0 s)</h4>
-          <p>Transfere controle para o console de superfície (Rota 8 &lt; 5 ms / Tether Tender) para recolhimento seguro.</p>
+          <h4>ESTÁGIO 3 — Operação Local Controlada no Console (&gt; 15,0 s)</h4>
+          <p>Mantém estado seguro local no Topside via Fathom-X e armazena logs localmente até retomada autenticada.</p>
         </div>
       </div>
 
-      <div class="card-title" style="margin-top:4px;">
-        <span>Resumo da Matriz das 8 Rotas (D01)</span>
-      </div>
-      <div style="font-size:0.73rem; color:var(--muted); line-height:1.55;">
-        &bull; <b>Rota 1 (Fibra+4G):</b> 40–65 ms (Até 20 km do FPSO)<br/>
-        &bull; <b>Rota 2 (Starlink Navio):</b> 75–120 ms (&gt;20 km / Failover)<br/>
-        &bull; <b>Rota 3 (Ponte Starlink FPSO):</b> 90–150 ms (Queda fibra)<br/>
-        &bull; <b>Rota 4 (Assimétrica QoS):</b> ~40 ms ida / ~90 ms volta<br/>
-        &bull; <b>Rota 5 (Assimétrica Inv.):</b> ~85 ms ida / ~45 ms volta<br/>
-        &bull; <b>Rota 6 (Direta no FPSO):</b> 30–90 ms (Convés plataforma)<br/>
-        &bull; <b>Rota 7 (4G/5G Costeiro):</b> 25–50 ms (Águas rasas/porto)<br/>
-        &bull; <b>Rota 8 (Fail-Safe Local):</b> &lt; 5 ms (Console superfície)
-      </div>
+      <div class="card-title"><span>4. Uso de CPU e Orçamento Enlace 20 km</span></div>
+      <div class="hw-box" id="boxCpuLink"></div>
     </div>
   </div>
 
   <script>
-    const ROTAS_INFO = {
-      1: {
-        nome: "Rota 1 (Fibra + 4G/LTE)",
-        ida: "OCC Macaé → Fibra Submarina → FPSO → 4G/LTE → Navio RSV → Cabo Umbilical → ROV",
-        volta: "ROV → Cabo Umbilical → Navio RSV → 4G/LTE → FPSO → Fibra Submarina → OCC Macaé",
-        proc: 27.6, fila: 16.6, trans: 1.2, prop: 6.9
+    const HW_OPTS = {
+      "1": {
+        nome: "Opção 1 (Custo Mínimo)",
+        capex: "R$ 12.882,00 (1x LEO: R$ 10.682)",
+        occ_fpso: "2x MikroTik hEX S (RB760iGS) [SFP 1.25G, 200 Mbps WG]",
+        rsv_gw: "Teltonika RUTX11 (LTE Cat 6 2xCA, 100 Mbps WG)",
+        antena: "Par Omni Outdoor 7 dBi IP67 + LMR-400 (G_sist = +4,8 dBi)",
+        leo: "2x Starlink Standard Gen 3 (100/20 Mbps, IP67)",
+        borda: "Kiloview S2 H.265 (14 ms) + Raspberry Pi 4 4GB (Zero-Copy 3 ms)",
+        umb: "Switch TL-SG105E (0,05 ms) + Par Fathom-X (1,50 ms / 80 Mbps)",
+        d_proc_occ: 0.40, d_proc_fpso: 0.40, d_proc_rsv: 0.60,
+        d_umb: 1.55, rtt_r8: 3.55, d_codec: 17.0,
+        failover_txt: "1,5 a 2,5 s (Detecção BFD/Ping)",
+        cpu_txt: "OCC (hEX S): 9,1% | RSV (RUTX11): 18,2% | Borda (Pi 4): 10,0%",
+        link_txt: "EIRP = +27,8 dBm | P_rx(20km) = -77,8 dBm | Margem SINR = +16,2 dB"
       },
-      2: {
-        nome: "Rota 2 (Starlink no Navio)",
-        ida: "OCC Macaé → Internet → Satélite LEO (Starlink) → Navio RSV → Cabo Umbilical → ROV",
-        volta: "ROV → Cabo Umbilical → Navio RSV → Satélite LEO (Starlink) → Internet → OCC Macaé",
-        proc: 42.6, fila: 40.6, trans: 0.7, prop: 9.3
+      "2": {
+        nome: "Opção 2 (Alta Resiliência)",
+        capex: "R$ 32.863,00 (Completa Marítima)",
+        occ_fpso: "2x MikroTik RB5009UG+S+IN [10G SFP+, 850 Mbps WG]",
+        rsv_gw: "Peplink MAX BR1 Mini HW3 [SpeedFusion Hot Failover < 0,2s]",
+        antena: "Poynting OMNI-402-5G Marítima IP68 (G_sist = +5,2 dBi)",
+        leo: "Starlink Flat High Performance IP69K (RSV) + Standard (FPSO)",
+        borda: "Kiloview S2 H.265 (14 ms) + Mini PC Core i5 PREEMPT-RT (1 ms)",
+        umb: "Switch PoE+ Teltonika TSW202 (0,02 ms) + Par Fathom-X (1,50 ms)",
+        d_proc_occ: 0.15, d_proc_fpso: 0.15, d_proc_rsv: 0.30,
+        d_umb: 1.52, rtt_r8: 3.24, d_codec: 15.0,
+        failover_txt: "< 0,20 s (SpeedFusion Hot Failover s/ queda UDP)",
+        cpu_txt: "OCC (RB5009): 2,1% | RSV (BR1 Mini): 12,0% | Borda (Core i5): 4,5%",
+        link_txt: "EIRP = +28,2 dBm | P_rx(20km) = -74,7 dBm | Margem SINR = +19,3 dB"
       },
-      3: {
-        nome: "Rota 3 (Ponte Starlink no FPSO)",
-        ida: "OCC Macaé → Satélite LEO → Antena FPSO → 4G/LTE → Navio RSV → Cabo Umbilical → ROV",
-        volta: "ROV → Cabo Umbilical → Navio RSV → 4G/LTE → Antena FPSO → Satélite LEO → OCC Macaé",
-        proc: 54.6, fila: 52.6, trans: 1.3, prop: 9.4
-      },
-      4: {
-        nome: "Rota 4 (Assimétrica QoS Direta)",
-        ida: "OCC Macaé → Fibra Submarina → FPSO → 4G/LTE → Navio RSV → Cabo Umbilical → ROV (~40 ms)",
-        volta: "ROV → Cabo Umbilical → Navio RSV → Satélite LEO (Starlink) → Internet → OCC Macaé (~90 ms)",
-        proc: 63.1, fila: 58.6, trans: 1.0, prop: 7.3
-      },
-      5: {
-        nome: "Rota 5 (Assimétrica Inversa)",
-        ida: "OCC Macaé → Internet → Satélite LEO (Starlink) → Navio RSV → Cabo Umbilical → ROV (~85 ms)",
-        volta: "ROV → Cabo Umbilical → Navio RSV → 4G/LTE → FPSO → Fibra Submarina → OCC Macaé (~45 ms)",
-        proc: 63.1, fila: 58.6, trans: 0.9, prop: 7.4
-      },
-      6: {
-        nome: "Rota 6 (Direta a Bordo do FPSO)",
-        ida: "OCC Macaé → Fibra Submarina → Console no FPSO → Cabo Umbilical → ROV",
-        volta: "ROV → Cabo Umbilical → Console no FPSO → Fibra Submarina → OCC Macaé",
-        proc: 28.6, fila: 5.0, trans: 0.2, prop: 1.2
-      },
-      7: {
-        nome: "Rota 7 (4G/5G Costeiro Direto)",
-        ida: "OCC Macaé → Fibra Terrestre → Torre 4G/5G Costa → Navio → Cabo Umbilical → ROV",
-        volta: "ROV → Cabo Umbilical → Navio → Torre 4G/5G Costa → Fibra Terrestre → OCC Macaé",
-        proc: 24.6, fila: 11.6, trans: 0.5, prop: 0.1
-      },
-      8: {
-        nome: "Rota 8 (Fail-Safe Local de Borda)",
-        ida: "Console de Superfície (Navio/FPSO) → Cabo Umbilical → ROV",
-        volta: "ROV → Cabo Umbilical → Console de Superfície (Navio/FPSO)",
-        proc: 3.0, fila: 1.0, trans: 0.1, prop: 0.01
+      "2B": {
+        nome: "Opção 2B (Industrial + 2x LEO Std)",
+        capex: "R$ 20.563,00 (Economia de R$ 12.300)",
+        occ_fpso: "2x MikroTik RB5009UG+S+IN [10G SFP+, 850 Mbps WG]",
+        rsv_gw: "Peplink MAX BR1 Mini HW3 [SpeedFusion Hot Failover < 0,2s]",
+        antena: "Poynting OMNI-402-5G Marítima IP68 (G_sist = +5,2 dBi)",
+        leo: "2x Starlink Standard Gen 3 (100/20 Mbps em Modo Bypass)",
+        borda: "Kiloview S2 H.265 (14 ms) + Mini PC Core i5 PREEMPT-RT (1 ms)",
+        umb: "Switch PoE+ Teltonika TSW202 (0,02 ms) + Par Fathom-X (1,50 ms)",
+        d_proc_occ: 0.15, d_proc_fpso: 0.15, d_proc_rsv: 0.30,
+        d_umb: 1.52, rtt_r8: 3.24, d_codec: 15.0,
+        failover_txt: "< 0,25 s (SpeedFusion Hot Failover s/ queda UDP)",
+        cpu_txt: "OCC (RB5009): 2,1% | RSV (BR1 Mini): 12,0% | Borda (Core i5): 4,5%",
+        link_txt: "EIRP = +28,2 dBm | P_rx(20km) = -74,7 dBm | Margem SINR = +19,3 dB"
       }
     };
 
-    let blackoutAtivo = false;
-    let rompfibraAtivo = false;
-    let tempoSemHeartbeat = 0.0;
-    let distanciaRovM = 1.2;
-    let historicoRtt = new Array(80).fill(52.3);
+    const ROTAS = {
+      "1": { nome: "Rota 1 (Fibra + 4G Offshore)", rtt1: 60, rtt2: 55, up1: 20, up2: 20, down: "OCC → Fibra → FPSO → 4G → RSV", up: "RSV → 4G → FPSO → Fibra → OCC" },
+      "2": { nome: "Rota 2 (Starlink LEO no RSV)", rtt1: 115, rtt2: 92, up1: 20, up2: 35, down: "OCC → Internet → Starlink LEO → RSV", up: "RSV → Starlink LEO → Internet → OCC" },
+      "3": { nome: "Rota 3 (Ponte Starlink FPSO + 4G)", rtt1: 145, rtt2: 140, up1: 15, up2: 18, down: "OCC → LEO → FPSO → 4G → RSV", up: "RSV → 4G → FPSO → LEO → OCC" },
+      "4": { nome: "Rota 4 (Assimétrica: Ida 4G / Volta LEO)", rtt1: 130, rtt2: 113, up1: 50, up2: 50, down: "OCC → Fibra → FPSO → 4G → RSV (40 ms)", up: "RSV → Starlink LEO → OCC (90 ms / 78 ms)" },
+      "5": { nome: "Rota 5 (Assimétrica Inv.: Ida LEO / Volta 4G)", rtt1: 130, rtt2: 114, up1: 15, up2: 20, down: "OCC → Starlink LEO → RSV (85 ms)", up: "RSV → 4G → FPSO → Fibra → OCC (45 ms)" },
+      "6F": { nome: "Rota 6-Fibra (Direta FPSO via Fibra)", rtt1: 40, rtt2: 38, up1: 100, up2: 100, down: "OCC → Fibra Submarina → Console FPSO", up: "Console FPSO → Fibra Submarina → OCC" },
+      "6L": { nome: "Rota 6-LEO (Direta FPSO via LEO)", rtt1: 125, rtt2: 125, up1: 20, up2: 20, down: "OCC → Starlink LEO → Console FPSO", up: "Console FPSO → Starlink LEO → OCC" },
+      "7": { nome: "Rota 7 (4G/5G Costeiro Direto)", rtt1: 75, rtt2: 75, up1: 15, up2: 15, down: "OCC → Backhaul → ERB Costeira → RSV", up: "RSV → ERB Costeira → Backhaul → OCC" },
+      "8": { nome: "Rota 8 (Fail-Safe Local de Borda)", rtt1: 0, rtt2: 0, up1: 80, up2: 80, down: "Console Topside → Switch → Fathom-X → ROV", up: "ROV → Fathom-X → Switch → Console Topside" }
+    };
+
+    let blackout = false;
+    let tSemHb = 0.0;
+    let histRtt = new Array(70).fill(60.0);
 
     function toggleBlackout() {
-      blackoutAtivo = !blackoutAtivo;
-      const btn = document.getElementById("btnBlackout");
-      if (blackoutAtivo) {
-        btn.classList.add("active");
-        btn.textContent = "RESTAURAR CONEXÃO WAN (ENCERRAR BLACKOUT)";
+      blackout = !blackout;
+      const b = document.getElementById("btnBlackout");
+      if (blackout) {
+        b.classList.add("active");
+        b.textContent = "RESTAURAR ENLACES WAN (ENCERRAR BLACKOUT)";
       } else {
-        btn.classList.remove("active");
-        btn.textContent = "SIMULAR QUEDA TOTAL DA WAN (TESTAR WATCHDOG FAIL-SAFE)";
-      }
-    }
-
-    function aplicarCenario(tipo) {
-      blackoutAtivo = false;
-      rompfibraAtivo = false;
-      document.getElementById("btnBlackout").classList.remove("active");
-      document.getElementById("btnBlackout").textContent = "SIMULAR QUEDA TOTAL DA WAN (TESTAR WATCHDOG FAIL-SAFE)";
-
-      if (tipo === "nominal") {
-        document.getElementById("selectRota").value = "auto";
-        document.getElementById("sliderDist").value = 8.5;
-        document.getElementById("sliderLoss").value = 0.5;
-        document.getElementById("sliderBw").value = 10.0;
-        document.getElementById("sliderJitter").value = 3.5;
-      } else if (tipo === "aguas_abertas") {
-        document.getElementById("selectRota").value = "auto";
-        document.getElementById("sliderDist").value = 24.5;
-        document.getElementById("sliderLoss").value = 1.2;
-        document.getElementById("sliderBw").value = 9.0;
-        document.getElementById("sliderJitter").value = 8.5;
-      } else if (tipo === "rompimento_fibra") {
-        rompfibraAtivo = true;
-        document.getElementById("selectRota").value = "3";
-        document.getElementById("sliderDist").value = 11.0;
-        document.getElementById("sliderLoss").value = 1.5;
-        document.getElementById("sliderBw").value = 7.5;
-        document.getElementById("sliderJitter").value = 9.0;
-      } else if (tipo === "split_qos") {
-        document.getElementById("selectRota").value = "4";
-        document.getElementById("sliderDist").value = 12.0;
-        document.getElementById("sliderLoss").value = 2.0;
-        document.getElementById("sliderBw").value = 5.5;
-        document.getElementById("sliderJitter").value = 5.0;
+        b.classList.remove("active");
+        b.textContent = "SIMULAR QUEDA TOTAL DA WAN (TESTAR WATCHDOG 1,50 s — ROTA 8)";
       }
     }
 
     function atualizarSimulacao() {
-      const modoSel = document.getElementById("selectRota").value;
-      const distKm = parseFloat(document.getElementById("sliderDist").value);
-      const loss4g = parseFloat(document.getElementById("sliderLoss").value);
-      const bwUp = parseFloat(document.getElementById("sliderBw").value);
-      const jitter = parseFloat(document.getElementById("sliderJitter").value);
+      const opKey = document.getElementById("selectOpcao").value;
+      const hw = HW_OPTS[opKey];
+      const selRota = document.getElementById("selectRota").value;
+      const cenario = document.getElementById("selectCenario").value;
+      const dist = parseFloat(document.getElementById("sliderDist").value);
+      const loss = parseFloat(document.getElementById("sliderLoss").value);
 
-      document.getElementById("valDist").textContent = `${distKm.toFixed(1)} km (Raio 4G ≤ 20 km)`;
-      document.getElementById("valLoss").textContent = `${loss4g.toFixed(1)} % (Limiar SD-WAN: 8%)`;
-      document.getElementById("valBw").textContent = `${bwUp.toFixed(1)} Mbps (Mín. Nominal: 6 Mbps)`;
-      document.getElementById("valJitter").textContent = `± ${jitter.toFixed(1)} ms`;
+      document.getElementById("valDist").textContent = `${dist.toFixed(1)} km (Raio 4G ≤ 20 km)`;
+      document.getElementById("valLoss").textContent = `${loss.toFixed(1)} %`;
+      document.getElementById("lblOpNome").textContent = hw.nome;
+      document.getElementById("lblCapex").textContent = hw.capex;
+      document.getElementById("badgeOpcao").textContent = `${hw.nome} (${hw.capex.split(" ")[0]} ${hw.capex.split(" ")[1]})`;
+      document.getElementById("lblFailover").textContent = `Failover WAN: ${hw.failover_txt}`;
 
-      // Determina a Rota Ativa
-      let rotaId = 1;
-      if (blackoutAtivo) {
-        tempoSemHeartbeat = +(tempoSemHeartbeat + 0.2).toFixed(1);
-        if (tempoSemHeartbeat >= 0.5) {
-          rotaId = 8; // Malha fechada local na superfície
-        }
+      const demH265 = cenario === "red" ? 3.60 : (cenario === "int" ? 8.80 : 18.20);
+      const demH264 = cenario === "red" ? 5.23 : (cenario === "int" ? 13.20 : 29.29);
+      document.getElementById("lblCenUpload").textContent = `H.265: ${demH265.toFixed(2)} Mbps (Ref. H.264: ${demH264.toFixed(2)})`;
+
+      let rKey = selRota;
+      if (blackout) {
+        tSemHb = +(tSemHb + 0.25).toFixed(2);
+        if (tSemHb >= 1.50) rKey = "8";
       } else {
-        tempoSemHeartbeat = 0.0;
-        if (modoSel === "auto") {
-          document.getElementById("labelModoRota").textContent = "Automático (SD-WAN)";
-          if (rompfibraAtivo) {
-            rotaId = 3;
-          } else if (distKm > 20.0 || loss4g > 8.0) {
-            rotaId = 2; // Failover Starlink LEO
-          } else if (bwUp < 6.0) {
-            rotaId = 4; // Split-traffic QoS
-          } else {
-            rotaId = 1;
-          }
-        } else {
-          rotaId = parseInt(modoSel, 10);
-          document.getElementById("labelModoRota").textContent = `Manual (Rota ${rotaId})`;
+        tSemHb = 0.0;
+        if (selRota === "auto") {
+          if (dist > 20.0 || loss > 8.0) rKey = "2";
+          else if (cenario === "elev" && loss > 3.0) rKey = "4";
+          else rKey = "1";
         }
       }
 
-      const info = ROTAS_INFO[rotaId];
-      const oscilacao = (Math.random() - 0.5) * jitter * 0.9;
-      const penalidadeDist = (rotaId === 1 && distKm > 12) ? (distKm - 12) * 1.1 : 0;
-      const rttAtual = Math.max(1.8, info.proc + info.fila + info.trans + info.prop + penalidadeDist + oscilacao);
-      const rttEuropa = rttAtual + 100.0;
+      const r = ROTAS[rKey];
+      const ehOp2 = (opKey === "2");
+      const rttBase = ehOp2 ? r.rtt2 : r.rtt1;
+      const capUp = ehOp2 ? r.up2 : r.up1;
+      const rttWan = rKey === "8" ? 0.0 : +(rttBase + (Math.random() - 0.5) * 3.0).toFixed(1);
 
-      historicoRtt.push(rttAtual);
-      if (historicoRtt.length > 80) historicoRtt.shift();
+      histRtt.push(rKey === "8" ? hw.rtt_r8 : rttWan);
+      if (histRtt.length > 70) histRtt.shift();
 
-      // Atualiza KPIs e Equação de Kurose
-      document.getElementById("kpiRtt").textContent = `${rttAtual.toFixed(1)} ms`;
-      document.getElementById("kpiEuropa").textContent = `${rttEuropa.toFixed(1)} ms`;
-      document.getElementById("badgeRota").textContent = `${info.nome} Ativa`;
+      document.getElementById("kpiRttWan").textContent = rKey === "8" ? `Local: ${hw.rtt_r8} ms` : `${rttWan.toFixed(1)} ms`;
+      document.getElementById("kpiRttSub").textContent = `d_proc,HW: ${(2 * (hw.d_proc_occ + hw.d_proc_fpso + hw.d_proc_rsv)).toFixed(2)} ms`;
+      document.getElementById("kpiCapUp").textContent = `${capUp.toFixed(1)} Mbps`;
+      const atendeH265 = capUp >= demH265;
+      const atendeH264 = capUp >= demH264;
+      document.getElementById("kpiAtende").textContent = atendeH265
+        ? `Atende H.265 (${atendeH264 ? 'e H.264' : 'H.264 falharia!'})`
+        : `Requer adaptação WebRTC`;
+
+      const bdpKb = ((demH265 * 1e6 * (rttWan / 1000.0)) / 8000.0).toFixed(1);
+      document.getElementById("kpiBdp").textContent = rKey === "8" ? "0.0 kB (WAN Off)" : `${bdpKb} kB`;
+      document.getElementById("kpiCodec").textContent = `d_codec H.265: ${hw.d_codec.toFixed(1)} ms`;
+      document.getElementById("kpiLocal").textContent = `${hw.d_umb.toFixed(2)} ms`;
+      document.getElementById("badgeRota").textContent = `${r.nome}`;
+
+      document.getElementById("boxEquipamentos").innerHTML =
+        `<b>Equipamentos Ativos (${hw.nome}):</b><br/>` +
+        `&bull; <b>Zonas 1/2 (OCC/FPSO):</b> ${hw.occ_fpso}<br/>` +
+        `&bull; <b>Zona 3 (RSV):</b> ${hw.rsv_gw} + ${hw.antena}<br/>` +
+        `&bull; <b>Satélite LEO:</b> ${hw.leo}<br/>` +
+        `&bull; <b>Zona 4 (Topside/ROV):</b> ${hw.borda} + ${hw.umb}`;
 
       document.getElementById("routeDescBox").innerHTML =
-        `<strong>${info.nome}:</strong><br/>` +
-        `&bull; <b>IDA (Comandos):</b> ${info.ida}<br/>` +
-        `&bull; <b>VOLTA (Vídeo/Telemetria):</b> ${info.volta}`;
+        `<b>${r.nome}:</b><br/>` +
+        `&bull; <b>Descida (&darr;):</b> ${r.down} | <b>Subida (&uarr;):</b> ${r.up}`;
 
-      document.getElementById("boxKurose").innerHTML =
-        `<strong>Equação de Kurose (${info.nome}):</strong><br/>` +
-        `d<sub>proc</sub> = ${info.proc.toFixed(1)} ms | d<sub>fila</sub> = ${(info.fila + Math.max(0, oscilacao)).toFixed(1)} ms | ` +
-        `d<sub>trans</sub> = ${info.trans.toFixed(1)} ms | d<sub>prop</sub> = ${info.prop.toFixed(2)} ms &rarr; <b>RTT = ${rttAtual.toFixed(1)} ms</b>`;
+      document.getElementById("equacoesBox").innerHTML =
+        `<b>Equações Ativas no Ciclo Atual:</b><br/>` +
+        `&bull; <b>R<sub>dim,up</sub></b> = R<sub>base</sub> &times; (1 + 0,10) &times; (1 + 0,25) = <b>${demH265.toFixed(2)} Mbps (H.265)</b> vs. ${demH264.toFixed(2)} Mbps (H.264)<br/>` +
+        `&bull; <b>BDP</b> = R<sub>dim</sub> &times; RTT / 8 = <b>${bdpKb} kB</b> | <b>d<sub>local,R8</sub></b> = 2 &times; d<sub>umbilical</sub> (${hw.d_umb} ms) + d<sub>FSM</sub> = <b>${hw.rtt_r8} ms (&lt; 5 ms)</b>`;
 
-      // Engenharia de Tráfego e Adaptação de Vídeo
-      let resVideo = "1080p60";
-      let taxaVideo = 6.2;
-      if (bwUp < 4.5 || loss4g > 10.0) {
-        resVideo = "480p30";
-        taxaVideo = 1.6;
-      } else if (bwUp < 7.5 || loss4g > 4.0) {
-        resVideo = "720p30";
-        taxaVideo = 3.5;
-      }
-      document.getElementById("kpiVideo").textContent = resVideo;
-      document.getElementById("kpiVideoSub").textContent = `Taxa: ${taxaVideo.toFixed(1)} Mbps (WebRTC)`;
+      document.getElementById("boxCpuLink").innerHTML =
+        `<b>Carga de CPU (18,2 Mbps H.265):</b><br/>${hw.cpu_txt}<br/><br/>` +
+        `<b>Link Budget 4G a 20 km (700 MHz):</b><br/>${hw.link_txt}`;
 
-      const taxaAux = bwUp >= 7.0 ? 1.4 : (bwUp >= 4.5 ? 0.6 : 0.15);
-      const taxaLogs = Math.max(0.1, Math.min(2.4, bwUp - (0.45 + taxaVideo + taxaAux)));
-      document.getElementById("lblQos2").textContent = `${taxaVideo.toFixed(2)} Mbps | ${resVideo} Adaptativo`;
-      document.getElementById("barQos2").style.width = `${Math.min(100, (taxaVideo / 8.0) * 100)}%`;
-      document.getElementById("lblQos3").textContent = `${taxaAux.toFixed(2)} Mbps | ${bwUp < 4.5 ? 'Câmera Aux. Pausada' : 'Nominal'}`;
-      document.getElementById("barQos3").style.width = `${Math.min(100, (taxaAux / 2.5) * 100)}%`;
-      document.getElementById("lblQos4").textContent = `${taxaLogs.toFixed(2)} Mbps | Buffer TCP em 2º Plano`;
-      document.getElementById("barQos4").style.width = `${Math.min(100, (taxaLogs / 3.0) * 100)}%`;
+      let st = 0;
+      if (tSemHb >= 15.0) st = 3;
+      else if (tSemHb >= 1.50) st = 2;
+      else if (tSemHb >= 0.5) st = 1;
 
-      // Máquina de Estados Finitos (FSM) Edge Fail-Safe
-      let estadoFsm = 0;
-      if (tempoSemHeartbeat >= 15.0) estadoFsm = 3;
-      else if (tempoSemHeartbeat >= 1.8) estadoFsm = 2;
-      else if (tempoSemHeartbeat >= 0.5 || rttAtual > 250.0) estadoFsm = 1;
-
-      if (estadoFsm === 0) {
-        distanciaRovM = Math.max(1.2, distanciaRovM - 0.08);
-        document.getElementById("kpiModoRov").textContent = "Pilotagem Remota (OCC Macaé)";
-        document.getElementById("badgeFsm").className = "badge ok";
-        document.getElementById("badgeFsm").textContent = "FSM: Estágio 0 (Normal OCC)";
-      } else if (estadoFsm === 1) {
-        document.getElementById("kpiModoRov").textContent = "Auto-Depth + Auto-Heading Local";
-        document.getElementById("badgeFsm").className = "badge warn";
-        document.getElementById("badgeFsm").textContent = "FSM: Estágio 1 (Hovering Local)";
-      } else if (estadoFsm === 2) {
-        distanciaRovM = Math.min(3.6, distanciaRovM + 0.14);
-        document.getElementById("kpiModoRov").textContent = "Recuo Autônomo de Segurança";
-        document.getElementById("badgeFsm").className = "badge crit";
-        document.getElementById("badgeFsm").textContent = "FSM: Estágio 2 (Recuo 2-3m)";
-      } else {
-        distanciaRovM = 3.6;
-        document.getElementById("kpiModoRov").textContent = "Handover Console Local (Rota 8)";
-        document.getElementById("badgeFsm").className = "badge crit";
-        document.getElementById("badgeFsm").textContent = "FSM: Estágio 3 (Handover Convés)";
-      }
-
-      document.getElementById("kpiDistRov").textContent = `${distanciaRovM.toFixed(2)} m`;
-      document.getElementById("lblWatchdog").textContent = `Watchdog s/ HB: ${tempoSemHeartbeat.toFixed(1)} s`;
-
+      document.getElementById("lblWatchdog").textContent = `Watchdog: ${tSemHb.toFixed(2)} s / 1.50 s`;
       for (let i = 0; i <= 3; i++) {
-        const el = document.getElementById(`stage${i}`);
-        if (i === estadoFsm) el.classList.add("active");
-        else el.classList.remove("active");
+        document.getElementById(`stage${i}`).classList.toggle("active", i === st);
       }
 
       desenharGrafico();
@@ -706,41 +473,30 @@
     function desenharGrafico() {
       const canvas = document.getElementById("chartRtt");
       const ctx = canvas.getContext("2d");
-      const W = canvas.width;
-      const H = canvas.height;
+      const W = canvas.width, H = canvas.height;
       ctx.clearRect(0, 0, W, H);
+      const maxY = 180;
+      const mapY = (v) => H - 20 - (Math.min(maxY, v) / maxY) * (H - 36);
 
-      const maxY = 280;
-      const mapY = (val) => H - 24 - (Math.min(maxY, val) / maxY) * (H - 42);
-
-      // Linha de corte de 250 ms
-      const y250 = mapY(250);
-      ctx.strokeStyle = "#f43f5e";
-      ctx.lineWidth = 1.4;
-      ctx.setLineDash([5, 5]);
-      ctx.beginPath();
-      ctx.moveTo(40, y250);
-      ctx.lineTo(W - 15, y250);
-      ctx.stroke();
+      const y100 = mapY(100);
+      ctx.strokeStyle = "#f97316";
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(35, y100); ctx.lineTo(W - 12, y100); ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = "#fda4af";
-      ctx.font = "11px sans-serif";
-      ctx.fillText("Limite Máximo RTT ≤ 250 ms", 48, y250 - 5);
+      ctx.fillStyle = "#fdba74"; ctx.font = "11px sans-serif";
+      ctx.fillText("Meta Envoltória RTT ≤ 100 ms (Teto Triagem ≤ 250 ms)", 42, y100 - 5);
 
-      // Curva de RTT Efetivo
-      ctx.strokeStyle = "#38bdf8";
-      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2.2;
       ctx.beginPath();
-      historicoRtt.forEach((v, idx) => {
-        const x = 40 + (idx / (historicoRtt.length - 1)) * (W - 55);
+      histRtt.forEach((v, i) => {
+        const x = 35 + (i / (histRtt.length - 1)) * (W - 48);
         const y = mapY(v);
-        if (idx === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
       });
       ctx.stroke();
     }
 
-    setInterval(atualizarSimulacao, 200);
+    setInterval(atualizarSimulacao, 250);
     atualizarSimulacao();
   </script>
 </body>
