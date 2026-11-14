@@ -1,7 +1,7 @@
 # Relatório Consolidado de Dimensionamento Físico e Validação — Opção 1 vs. Opção 2
 **HackIES 2026 · Desafio 1 (D01) — BRS Robótica Submarina**
 
-> **Rastreabilidade Metodológica:** Este relatório consolida os cálculos de engenharia das **8 Rotas** do Desafio D01 pautados nas escolhas reais de hardware da **Opção 1 (Custo Mínimo Viável com Encoder Dedicado — R$ 12.882,00)** e da **Opção 2 (Alta Margem e Resiliência Offshore — R$ 32.863,00 / Opção 2B: R$ 20.563,00)**, preservando integralmente o escopo estrutural definido em `Doc_Hackeis.pdf`.
+> **Rastreabilidade Metodológica:** Este relatório consolida os cálculos de engenharia das **8 Rotas** do Desafio D01 pautados nas escolhas reais de hardware da **Opção 1 (Custo Mínimo Viável com Encoder Dedicado — R\$ 12.882,00)** e da **Opção 2 (Alta Margem e Resiliência Offshore — R\$ 32.863,00 / Opção 2B: R\$ 20.563,00)**, preservando integralmente o escopo estrutural definido em `Doc_Hackeis.pdf`.
 
 ---
 
@@ -30,7 +30,7 @@
 | `t_failover` | Tempo de Detecção e Comutação WAN (Failover) | **1.5 a 2.5** | **0.20 a 0.50 (Hot Failover)** | segundos | Detecção Ping/BFD (RUTX11) vs. SpeedFusion Sub-Second (BR1) |
 | `t_watchdog` | Tempo de Acionamento do Watchdog Local (Rota 8) | **1.50** | **1.50** | segundos | Dispara Auto-Depth / Auto-Heading local (< 5 ms) |
 | `U_CPU,elev` | Carga de CPU no Cenário Elevado (18,20 Mbps H.265) | **OCC: 9.1% | RSV: 18.2% | Pi4: 10.0%** | **OCC: 2.14% | RSV: 12.0% | MiniPC: 4.5%** | % | Kiloview S2 retira 90% da carga de vídeo da CPU de borda |
-| `CAPEX_Total` | Investimento Inicial de Hardware (Cobertura 8 Rotas) | **R$ 12,882.00 (1x LEO: R$ 10,682.00)** | **R$ 32,863.00 (Op2B: R$ 20,563.00)** | R$ (BRL) | Soma auditada dos 7 subsistemas (Seções 4.2, 5.2 e 9.2) |
+| `CAPEX_Total` | Investimento Inicial de Hardware (Cobertura 8 Rotas) | **R\$ 12,882.00 (1x LEO: R\$ 10,682.00)** | **R\$ 32,863.00 (Op2B: R\$ 20,563.00)** | R\$ (BRL) | Soma auditada dos 7 subsistemas (Seções 4.2, 5.2 e 9.2) |
 
 ---
 
@@ -71,4 +71,4 @@
 - **Marcação QoS DiffServ no Socket UDP:** `DSCP 46 (EF / IP_TOS 0xB8)`
 - **Total de Datagramas de Controle Testados:** `80` pacotes com validação de *Sequence Number* e *Timestamp* (0% de perda)
 - **Rota 1 na Opção 1 (hEX S + RUTX11):** RTT médio medido = `59.51 ms` | Jitter médio ($J$ RFC 3393) = `0.007 ms`
-- **Rota 1 na Opção 2 (RB5009 + Peplink BR1):** RTT médio medido = `52.1 ms` | Jitter médio ($J$ RFC 3393) = `0.007 ms`
+- **Rota 1 na Opção 2 (RB5009 + Peplink BR1):** RTT médio medido = `52.1 ms` | Jitter médio ($J$ RFC 3393) = `0.016 ms`

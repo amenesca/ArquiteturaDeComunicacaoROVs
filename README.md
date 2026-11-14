@@ -12,13 +12,13 @@ Em estrita observância à modelagem estrutural definida pela equipe:
 1. **Delimitação da Fronteira WAN (Rotas 1 a 7):**
    - A análise de rede de longa distância (WAN) abrange o caminho entre o **OCC (Macaé–RJ)** e a **interface externa de rede da unidade de superfície (`FPSO` e/ou `Navio RSV`)**.
    - **Convenção de direção dos fluxos:**
-     - **Download / Descida ($\downarrow$):** $\text{OCC (Macaé)} \rightarrow \text{Unidade de Superfície (FPSO/RSV)}$ (transporte prioritário de comandos de pilotagem, pulso de *heartbeat* e solicitações de telemetria).
-     - **Upload / Subida ($\uparrow$):** $\text{Unidade de Superfície (FPSO/RSV)} \rightarrow \text{OCC (Macaé)}$ (transporte contínuo de vídeo das câmeras, sonar, telemetria de sensores e arquivos de registro/logs).
-2. **Segmento Local $\text{Topside} \leftrightarrow \text{ROV}$ pelo Cabo Umbilical (Fora do Cálculo WAN):**
+      - **Download / Descida ($\downarrow$):** OCC (Macaé) $\rightarrow$ Unidade de Superfície (FPSO/RSV) (transporte prioritário de comandos de pilotagem, pulso de *heartbeat* e solicitações de telemetria).
+      - **Upload / Subida ($\uparrow$):** Unidade de Superfície (FPSO/RSV) $\rightarrow$ OCC (Macaé) (transporte contínuo de vídeo das câmeras, sonar, telemetria de sensores e arquivos de registro/logs).
+2. **Segmento Local Topside $\leftrightarrow$ ROV pelo Cabo Umbilical (Fora do Cálculo WAN):**
    - O trecho físico entre o console de superfície e o veículo submerso — operado pela ponte Ethernet **Blue Robotics Fathom-X (HomePlug AV / IEEE 1901)** em conjunto com o switch gerenciável local — é tratado como **interface operacional / contexto de integração local**.
    - Suas variáveis ($C_{\text{umb}} = 80,0\text{ Mbps}$ e $d_{\text{umbilical}} = 1,55\text{ ms}$ na Opção 1 ou $1,52\text{ ms}$ na Opção 2) são calculadas e auditadas separadamente para comprovar ausência de gargalo local e baixa latência, mas **não são somadas indevidamente ao RTT nem à capacidade das rotas WAN (Rotas 1 a 7)**.
 3. **Rota 6 Discriminada em Duas Alternativas Independentes (`6-Fibra` e `6-LEO`):**
-   - Na operação lançada diretamente do convés do FPSO (sem navio RSV), avaliam-se separadamente a **Rota 6-Fibra** ($\text{OCC} \leftrightarrow \text{Fibra Submarina} \leftrightarrow \text{FPSO}$, $\text{RTT} = 40\text{ ms}$) e a **Rota 6-LEO** ($\text{OCC} \leftrightarrow \text{Starlink no FPSO}$, $\text{RTT} = 125\text{ ms}$). Os dois meios nunca são somados como se estivessem em série.
+   - Na operação lançada diretamente do convés do FPSO (sem navio RSV), avaliam-se separadamente a **Rota 6-Fibra** (OCC $\leftrightarrow$ Fibra Submarina $\leftrightarrow$ FPSO, $\text{RTT} = 40\text{ ms}$) e a **Rota 6-LEO** (OCC $\leftrightarrow$ Starlink no FPSO, $\text{RTT} = 125\text{ ms}$). Os dois meios nunca são somados como se estivessem em série.
 4. **Rota 8 (Fail-Safe Local de Borda — Fora da Matriz WAN):**
    - Representa a perda total dos enlaces WAN com a terra. Não possui RTT WAN (`N/A` na matriz WAN); é avaliada pelo **tempo de acionamento do Watchdog** ($t_{\text{watchdog}} = 1,50\text{ s}$) e pelo **tempo de resposta em malha fechada local** ($d_{\text{local,R8}} < 5\text{ ms}$ entre o computador de borda e o ROV via `Fathom-X`).
 
@@ -34,14 +34,14 @@ Para cobrir simultaneamente todas as 8 rotas sem reconfiguração manual de cabo
 
 | Zona / Subsistema | **Opção 1 — Custo Mínimo Viável com Encoder Dedicado** | **Opção 2 — Alta Margem e Resiliência Offshore** |
 | :--- | :--- | :--- |
-| **Zonas 1 e 2: Roteadores OCC e FPSO** ($2\times$ un.) | **MikroTik hEX S (`RB760iGS`)** — Dual-Core $880\text{ MHz}$, SFP $1,25\text{ Gbps}$, $\approx 200\text{ Mbps}$ WG / $470\text{ Mbps}$ IPsec HW ($\text{R\$ } 920,00$) | **MikroTik `RB5009UG+S+IN`** — Quad-Core ARMv8 $1,4\text{ GHz}$, SFP+ $10\text{ Gbps}$, chassi metálico *fanless*, $\approx 850\text{ Mbps}$ WG / $>1\text{ Gbps}$ IPsec ($\text{R\$ } 2.900,00$) |
-| **Zona 3: Gateway Celular + SD-WAN no RSV** ($1\times$ un.) | **Teltonika `RUTX11`** *(ou `RUTX50` 5G)* — LTE Cat 6 ($2\times\text{CA}$, $300/50\text{ Mbps}$), Dual-SIM, $4\times$ GbE, RutOS PBR, $100\text{ Mbps}$ WG ($\text{R\$ } 1.985,00$) | **Peplink `MAX BR1 Mini (HW3)`** — LTE-A Cat 6/7 Dual-SIM, certificação marítima IEC 60945, **SpeedFusion Hot Failover ($<200\text{ ms}$)** e **WAN Smoothing** ($\text{R\$ } 3.300,00$) |
-| **Zona 3: Sistema Radiante 4G ($20\text{ km}$)** ($1\times$ conj.) | **Par Antenas Omni Outdoor MIMO $2\times 2$ ($7\text{ dBi}$, IP67) + Cabos LMR-400** ($G_{\text{sist,RSV}} = +4,8\text{ dBi}$) ($\text{R\$ } 680,00$) | **Antena Marítima Oficial Poynting `OMNI-402-5G`** ($2\times 2$ MIMO, $410\text{–}4200\text{ MHz}$, **IP68**, inox 316, $G_{\text{sist,RSV}} = +5,2\text{ dBi}$) ($\text{R\$ } 2.796,00$) |
-| **Zonas 2 e 3: Terminais Satelitais LEO** ($2\times$ kits) | **$2\times$ Starlink Standard Kit (Gen 3 / V4)** em Modo *Bypass* ($100/20\text{ Mbps}$, IP67, FOV $110^{\circ}$) ($\text{R\$ } 4.400,00$) | **$1\times$ Starlink Flat High Performance** no RSV ($150/35\text{ Mbps}$, **IP69K**, FOV $140^{\circ}$) + **$1\times$ Starlink Standard** no FPSO ($\text{R\$ } 16.700,00$) |
-| **Zona 4: Encoder de Vídeo H.265** ($1\times$ un.) | **Kiloview `S2` H.265/H.264 Encoder** — Chip ASIC dedicado ($d_{\text{enc}} = 14\text{ ms}$, reduz banda em $>40\%$) ($\text{R\$ } 3.167,00$) | **Kiloview `S2` H.265/H.264 Encoder** — Chip ASIC dedicado ($d_{\text{enc}} = 14\text{ ms}$, alimentado via PoE+ do switch) ($\text{R\$ } 3.167,00$) |
-| **Zona 4: Computador de Borda Topside** ($1\times$ un.) | **Raspberry Pi 4 Model B (4GB)** — WebRTC *Zero-Copy* ($3\text{ ms}$) + Watchdog/Fail-Safe Rota 8 ($\text{R\$ } 560,00$) | **Mini PC Industrial Fanless x86 (Core i5)** — $2\times$ GbE Intel, SSD Industrial, Kernel Linux *PREEMPT-RT* ($1\text{ ms}$) ($\text{R\$ } 2.100,00$) |
-| **Zona 4: Ponte Umbilical + Switch Local** ($1\times$ conj.) | **Par Blue Robotics `Fathom-X`** ($80\text{ Mbps}$, $1,50\text{ ms}$) + **Switch Gerenciável `TL-SG105E` / `RB260GS`** ($0,05\text{ ms}$) ($\text{R\$ } 1.170,00$) | **Par Blue Robotics `Fathom-X`** ($80\text{ Mbps}$, $1,50\text{ ms}$) + **Switch Industrial PoE+ Teltonika `TSW202`** ($0,02\text{ ms}$) ($\text{R\$ } 1.900,00$) |
-| **CAPEX TOTAL (8 Rotas Simultâneas)** | **$\text{R\$ } 12.882,00$** *(ou $\text{R\$ } 10.682,00$ c/ $1\times$ kit LEO)* | **$\text{R\$ } 32.863,00$** *(ou **Opção 2B: $\text{R\$ } 20.563,00$** c/ $2\times$ LEO Std)* |
+| **Zonas 1 e 2: Roteadores OCC e FPSO** ($2\times$ un.) | **MikroTik hEX S (`RB760iGS`)** — Dual-Core $880\text{ MHz}$, SFP $1,25\text{ Gbps}$, $\approx 200\text{ Mbps}$ WG / $470\text{ Mbps}$ IPsec HW (R\$ 920,00) | **MikroTik `RB5009UG+S+IN`** — Quad-Core ARMv8 $1,4\text{ GHz}$, SFP+ $10\text{ Gbps}$, chassi metálico *fanless*, $\approx 850\text{ Mbps}$ WG / $>1\text{ Gbps}$ IPsec (R\$ 2.900,00) |
+| **Zona 3: Gateway Celular + SD-WAN no RSV** ($1\times$ un.) | **Teltonika `RUTX11`** *(ou `RUTX50` 5G)* — LTE Cat 6 ($2\times\text{CA}$, $300/50\text{ Mbps}$), Dual-SIM, $4\times$ GbE, RutOS PBR, $100\text{ Mbps}$ WG (R\$ 1.985,00) | **Peplink `MAX BR1 Mini (HW3)`** — LTE-A Cat 6/7 Dual-SIM, certificação marítima IEC 60945, **SpeedFusion Hot Failover ($<200\text{ ms}$)** e **WAN Smoothing** (R\$ 3.300,00) |
+| **Zona 3: Sistema Radiante 4G ($20\text{ km}$)** ($1\times$ conj.) | **Par Antenas Omni Outdoor MIMO $2\times 2$ ($7\text{ dBi}$, IP67) + Cabos LMR-400** ($G_{\text{sist,RSV}} = +4,8\text{ dBi}$) (R\$ 680,00) | **Antena Marítima Oficial Poynting `OMNI-402-5G`** ($2\times 2$ MIMO, $410\text{ a }4200\text{ MHz}$, **IP68**, inox 316, $G_{\text{sist,RSV}} = +5,2\text{ dBi}$) (R\$ 2.796,00) |
+| **Zonas 2 e 3: Terminais Satelitais LEO** ($2\times$ kits) | **$2\times$ Starlink Standard Kit (Gen 3 / V4)** em Modo *Bypass* ($100/20\text{ Mbps}$, IP67, FOV $110^{\circ}$) (R\$ 4.400,00) | **$1\times$ Starlink Flat High Performance** no RSV ($150/35\text{ Mbps}$, **IP69K**, FOV $140^{\circ}$) + **$1\times$ Starlink Standard** no FPSO (R\$ 16.700,00) |
+| **Zona 4: Encoder de Vídeo H.265** ($1\times$ un.) | **Kiloview `S2` H.265/H.264 Encoder** — Chip ASIC dedicado ($d_{\text{enc}} = 14\text{ ms}$, reduz banda em $>40\%$) (R\$ 3.167,00) | **Kiloview `S2` H.265/H.264 Encoder** — Chip ASIC dedicado ($d_{\text{enc}} = 14\text{ ms}$, alimentado via PoE+ do switch) (R\$ 3.167,00) |
+| **Zona 4: Computador de Borda Topside** ($1\times$ un.) | **Raspberry Pi 4 Model B (4GB)** — WebRTC *Zero-Copy* ($3\text{ ms}$) + Watchdog/Fail-Safe Rota 8 (R\$ 560,00) | **Mini PC Industrial Fanless x86 (Core i5)** — $2\times$ GbE Intel, SSD Industrial, Kernel Linux *PREEMPT-RT* ($1\text{ ms}$) (R\$ 2.100,00) |
+| **Zona 4: Ponte Umbilical + Switch Local** ($1\times$ conj.) | **Par Blue Robotics `Fathom-X`** ($80\text{ Mbps}$, $1,50\text{ ms}$) + **Switch Gerenciável `TL-SG105E` / `RB260GS`** ($0,05\text{ ms}$) (R\$ 1.170,00) | **Par Blue Robotics `Fathom-X`** ($80\text{ Mbps}$, $1,50\text{ ms}$) + **Switch Industrial PoE+ Teltonika `TSW202`** ($0,02\text{ ms}$) (R\$ 1.900,00) |
+| **CAPEX TOTAL (8 Rotas Simultâneas)** | **R\$ 12.882,00** *(ou R\$ 10.682,00 c/ $1\times$ kit LEO)* | **R\$ 32.863,00** *(ou **Opção 2B: R\$ 20.563,00** c/ $2\times$ LEO Std)* |
 
 ---
 
@@ -50,7 +50,7 @@ Para cobrir simultaneamente todas as 8 rotas sem reconfiguração manual de cabo
 Todas as equações abaixo estão implementadas em [`simulador_rov.py`](./simulador_rov.py) e auditadas nos arquivos CSV/JSON gerados em `resultados/dados/`.
 
 ### 3.1. Equação de Banda Dimensionada ($R_{\text{dim}}$) e Fator de Compressão H.265
-Para dimensionar a largura de banda necessária separadamente no sentido de subida ($\text{Upload } \uparrow$) e de descida ($\text{Download } \downarrow$), soma-se a taxa base de todos os fluxos simultâneos ($\sum R_j$) e aplicam-se os fatores de *overhead* de protocolo ($O$) e margem operacional ($M$):
+Para dimensionar a largura de banda necessária separadamente no sentido de subida (Upload $\uparrow$) e de descida (Download $\downarrow$), soma-se a taxa base de todos os fluxos simultâneos ($\sum R_j$) e aplicam-se os fatores de *overhead* de protocolo ($O$) e margem operacional ($M$):
 
 $$R_{\text{dim}} = \left(\sum_{j=1}^{k} R_j\right) \times (1 + O) \times (1 + M)$$
 
@@ -80,7 +80,7 @@ $$R_{\text{fim-a-fim}} \le \min\left(C_1, C_2, \dots, C_n, C_{\text{VPN,RSV}}, C
 - **Variáveis atreladas:**
   - $C_i$: capacidade útil disponível no $i$-ésimo meio físico de transmissão ($\text{Mbps}$):
     - Fibra Submarina FPSO: $100,0\text{ Mbps}$ (Down/Up).
-    - 4G/LTE Offshore ($20\text{ km}$): $20,0\text{ Mbps}$ Down / $20,0\text{ Mbps}$ Up na Rota 1 ($15,0\text{ Mbps}$ Up na Rota 3/5 na Opção 1; até $18\text{–}20\text{ Mbps}$ na Opção 2 graças à antena marítima Poynting IP68).
+    - 4G/LTE Offshore ($20\text{ km}$): $20,0\text{ Mbps}$ Down / $20,0\text{ Mbps}$ Up na Rota 1 ($15,0\text{ Mbps}$ Up na Rota 3/5 na Opção 1; até $18\text{ a }20\text{ Mbps}$ na Opção 2 graças à antena marítima Poynting IP68).
     - Satélite LEO no RSV: $100,0\text{ Mbps}$ Down / $20,0\text{ Mbps}$ Up na Opção 1 (`Starlink Standard`) vs. $150,0\text{ Mbps}$ Down / $35,0\text{ Mbps}$ Up na Opção 2 (`Starlink Flat High Performance`).
   - $C_{\text{VPN,RSV}}$: capacidade sustentada de criptografia VPN no gateway do navio RSV ($\mathbf{100,0\text{ Mbps}}$ WireGuard no `Teltonika RUTX11` [Opção 1] vs. $\mathbf{75,0\text{ Mbps}}$ SpeedFusion AES-256 no `Peplink MAX BR1 Mini HW3` [Opção 2]).
   - $C_{\text{VPN,OCC}}$: capacidade sustentada no concentrador do OCC/FPSO ($\mathbf{200,0\text{ Mbps}}$ WG / $470\text{ Mbps}$ IPsec no `MikroTik hEX S` [Opção 1] vs. $\mathbf{850,0\text{ Mbps}}$ WG / $>1.000\text{ Mbps}$ IPsec no `MikroTik RB5009` [Opção 2]).
@@ -88,23 +88,23 @@ $$R_{\text{fim-a-fim}} \le \min\left(C_1, C_2, \dots, C_n, C_{\text{VPN,RSV}}, C
 
 ---
 
-### 3.3. Equações de Atraso Unidirecional ($D_{\text{total}}$), $\text{RTT}_{\text{WAN}}$, Atraso de Vídeo ($D_{\text{vídeo}}$) e Malha Local ($d_{\text{local,R8}}$)
+### 3.3. Equações de Atraso Unidirecional ($D_{\text{total}}$), $\text{RTT}_{\text{WAN}}$, Atraso de Vídeo ($D_{\text{video}}$) e Malha Local ($d_{\text{local,R8}}$)
 O atraso unidirecional ao longo dos $N$ segmentos entre o OCC e a superfície decompõe-se segundo Kurose:
 
 $$D_{\text{total}} = \sum_{i=1}^{N} \left(d_{\text{proc},i} + d_{\text{fila},i} + d_{\text{trans},i} + d_{\text{prop},i}\right), \quad \text{com } d_{\text{trans},i} = \frac{L}{R_i} \;\;\text{e}\;\; d_{\text{prop},i} = \frac{\text{dist}_i}{v_i}$$
 
-$$\text{RTT}_{\text{WAN}} = D_{\text{ida (\downarrow)}} + D_{\text{volta (\uparrow)}}$$
+$$\text{RTT}_{\text{WAN}} = D_{\text{ida } (\downarrow)} + D_{\text{volta } (\uparrow)}$$
 
 E para os domínios de aplicação visual e de segurança local na superfície (fora do $\text{RTT}_{\text{WAN}}$):
 
-$$D_{\text{visual,subida}} = D_{\text{volta (\uparrow)}} + d_{\text{umbilical}} + d_{\text{codec}}, \qquad d_{\text{local,R8}} = 2 \times d_{\text{umbilical}} + d_{\text{FSM,Edge}}$$
+$$D_{\text{visual,subida}} = D_{\text{volta } (\uparrow)} + d_{\text{umbilical}} + d_{\text{codec}}, \qquad d_{\text{local,R8}} = 2 \times d_{\text{umbilical}} + d_{\text{FSM,Edge}}$$
 
 - **Variáveis atreladas:**
   - $d_{\text{proc,OCC}}$: atraso de processamento + classificação QoS no roteador do OCC ($\mathbf{0,40\text{ ms}}$ no `hEX S` [Opção 1] vs. $\mathbf{0,15\text{ ms}}$ no `RB5009` [Opção 2]).
   - $d_{\text{proc,FPSO}}$: atraso de processamento no roteador do FPSO nas Rotas 1, 3, 4, 5 e 6 ($\mathbf{0,40\text{ ms}}$ na Opção 1 vs. $\mathbf{0,15\text{ ms}}$ na Opção 2).
   - $d_{\text{proc,RSV}}$: atraso de processamento + motor SD-WAN no gateway do RSV ($\mathbf{0,60\text{ ms}}$ no `RUTX11` [Opção 1] vs. $\mathbf{0,30\text{ ms}}$ no `Peplink BR1 Mini` [Opção 2]).
   - $d_{\text{umbilical}} = d_{\text{switch}} + d_{\text{fathom}}$: atraso local unidirecional entre Topside e ROV ($\mathbf{1,55\text{ ms}} = 0,05 + 1,50\text{ ms}$ na Opção 1 [`TL-SG105E` + `Fathom-X`] vs. $\mathbf{1,52\text{ ms}} = 0,02 + 1,50\text{ ms}$ na Opção 2 [`TSW202` + `Fathom-X`]).
-  - $d_{\text{codec}} = d_{\text{enc}} + d_{\text{webrtc}}$: atraso total de compressão H.265 e empacotamento WebRTC ($\mathbf{17,0\text{ ms}} = 14,0\text{ ms ASIC Kiloview S2} + 3,0\text{ ms Zero-Copy Pi 4}$ na Opção 1 vs. $\mathbf{15,0\text{ ms}} = 14,0\text{ ms ASIC Kiloview S2} + 1,0\text{ ms Mini PC Core i5}$ na Opção 2).
+  - $d_{\text{codec}} = d_{\text{enc}} + d_{\text{webrtc}}$: atraso total de compressão H.265 e empacotamento WebRTC ($\mathbf{17,0\text{ ms}} = 14,0 + 3,0\text{ ms}$ com `Kiloview S2` + `Raspberry Pi 4` na Opção 1 vs. $\mathbf{15,0\text{ ms}} = 14,0 + 1,0\text{ ms}$ com `Kiloview S2` + `Mini PC Core i5` na Opção 2).
   - $d_{\text{local,R8}}$: tempo de resposta de ida e volta da malha fechada local na **Rota 8** ($\mathbf{3,55\text{ ms}}$ na Opção 1 vs. $\mathbf{3,24\text{ ms}}$ na Opção 2 — ambos cumprindo com folga o critério $< 5,0\text{ ms}$).
 
 ---
@@ -128,12 +128,12 @@ $$P_{\text{cmd,Op2}} = P_{\text{4G}} \times P_{\text{LEO}}$$
 ### 3.5. Equação do Produto Largura de Banda–Atraso ($\text{BDP}$) e Overhead de MTU VPN
 O volume de dados em trânsito simultaneamente no enlace durante um $\text{RTT}$ (essencial para o dimensionamento de janelas TCP e *buffers* de recepção) e o tamanho útil do quadro após encapsulamento VPN são dados por:
 
-$$\text{BDP}_{\text{bytes}} = \frac{R \text{ (bit/s)} \times \text{RTT (s)}}{8} = \frac{R \text{ (Mbps)} \times 10^6 \times \left(\text{RTT}_{\text{ms}} / 1000\right)}{8}, \qquad \text{MTU}_{\text{útil}} = \text{MTU}_{\text{WAN}} - O_{\text{VPN}}$$
+$$\text{BDP}_{\text{bytes}} = \frac{R \text{ (bit/s)} \times \text{RTT (s)}}{8} = \frac{R \text{ (Mbps)} \times 10^6 \times \left(\text{RTT}_{\text{ms}} / 1000\right)}{8}, \qquad \text{MTU}_{\text{util}} = \text{MTU}_{\text{WAN}} - O_{\text{VPN}}$$
 
 - **Variáveis atreladas:**
   - $\text{MTU}_{\text{WAN}} = 1500\text{ bytes}$.
-  - $O_{\text{WG}} = 60\text{ bytes}$ ($\text{MTU}_{\text{útil}} = 1420\text{ bytes}$, *overhead* de $\approx 4,2\%$ em pacotes de vídeo no WireGuard).
-  - $O_{\text{IPsec}} = 73\text{ a }80\text{ bytes}$ na Opção 1 e $76\text{ a }84\text{ bytes}$ na Opção 2 SpeedFusion ($\text{MTU}_{\text{útil}} = 1400\text{ bytes}$).
+  - $O_{\text{WG}} = 60\text{ bytes}$ ($\text{MTU}_{\text{util}} = 1420\text{ bytes}$, *overhead* de $\approx 4,2\%$ em pacotes de vídeo no WireGuard).
+  - $O_{\text{IPsec}} = 73\text{ a }80\text{ bytes}$ na Opção 1 e $76\text{ a }84\text{ bytes}$ na Opção 2 SpeedFusion ($\text{MTU}_{\text{util}} = 1400\text{ bytes}$).
 
 ---
 
@@ -141,11 +141,11 @@ $$\text{BDP}_{\text{bytes}} = \frac{R \text{ (bit/s)} \times \text{RTT (s)}}{8} 
 
 $$A = \left(\frac{T_{\text{operacional}}}{T_{\text{total}}}\right) \times 100\%, \qquad T_{\text{indisp,30d}} = 720\text{ h} \times \left(1 - \frac{A}{100}\right)$$
 
-$$T_{\text{failover}} = T_{\text{detecção}} + T_{\text{decisão}} + T_{\text{comutação}} + T_{\text{recuperação}}$$
+$$T_{\text{failover}} = T_{\text{deteccao}} + T_{\text{decisao}} + T_{\text{comutacao}} + T_{\text{recuperacao}}$$
 
 $$\text{FSPL (dB)} = 32,44 + 20\log_{10}(d_{\text{km}}) + 20\log_{10}(f_{\text{MHz}}), \qquad P_{\text{rx,FPSO}} = P_{\text{tx,4G}} + G_{\text{sist,RSV}} + G_{\text{ERB,FPSO}} - \text{FSPL} - L_{\text{mar}}$$
 
-$$U_{\text{CPU,VPN}} = \frac{D_{\text{tráfego}}}{C_{\text{VPN,equipamento}}} \times 100\%$$
+$$U_{\text{CPU,VPN}} = \frac{D_{\text{trafego}}}{C_{\text{VPN,equipamento}}} \times 100\%$$
 
 - **Variáveis atreladas:**
   - $T_{\text{failover}}$: $\mathbf{1,5\text{ a }2,5\text{ s}}$ na **Opção 1** (detecção por Ping/BFD no `Teltonika RUTX11` + reconvergência WireGuard, acionando preventivamente o *Watchdog* de $1,50\text{ s}$) vs. $\mathbf{0,20\text{ a }0,50\text{ s}}$ na **Opção 2** (*Hot Failover* sub-segundo do `Peplink SpeedFusion`, trocando de rota **antes** do *Watchdog* de $1,50\text{ s}$ disparar!).
@@ -159,7 +159,7 @@ $$U_{\text{CPU,VPN}} = \frac{D_{\text{tráfego}}}{C_{\text{VPN,equipamento}}} \t
 | Símbolo | Variável de Dimensionamento | Valor na Opção 1 (Custo Mínimo) | Valor na Opção 2 (Alta Resiliência) | Unidade | Equipamento / Referência Técnica |
 | :--- | :--- | :---: | :---: | :---: | :--- |
 | $\text{MTU}_{\text{WAN}}$ | MTU Padrão da Interface Ethernet/WAN | $1500$ | $1500$ | $\text{bytes}$ | Quadro Ethernet IEEE 802.3 |
-| $O_{\text{WG}}$ | Overhead do Túnel VPN WireGuard (IPv4) | $60$ ($\text{MTU}_{\text{útil}} = 1420$) | $60$ ($\text{MTU}_{\text{útil}} = 1420$) | $\text{bytes/pkt}$ | RouterOS / RutOS ($\approx 4,2\%$ em pacotes grandes) |
+| $O_{\text{WG}}$ | Overhead do Túnel VPN WireGuard (IPv4) | $60$ ($\text{MTU}_{\text{util}} = 1420$) | $60$ ($\text{MTU}_{\text{util}} = 1420$) | $\text{bytes/pkt}$ | RouterOS / RutOS ($\approx 4,2\%$ em pacotes grandes) |
 | $O_{\text{IPsec}}$ | Overhead do Túnel VPN IPsec / SpeedFusion | $73\text{ a }80$ ($\text{MTU} = 1400$) | $76\text{ a }84$ ($\text{MTU} = 1400$) | $\text{bytes/pkt}$ | IPsec AES (hEX S) vs. SpeedFusion AES-256 (BR1) |
 | $d_{\text{proc,OCC}}$ | Atraso de Processamento + QoS no Roteador OCC | $0,40$ | $0,15$ | $\text{ms}$ | `MikroTik hEX S` vs. `MikroTik RB5009UG+S+IN` |
 | $d_{\text{proc,FPSO}}$ | Atraso de Processamento no Roteador FPSO | $0,40$ | $0,15$ | $\text{ms}$ | Aplicável nas Rotas 1, 3, 4, 5 e 6 |
@@ -178,7 +178,7 @@ $$U_{\text{CPU,VPN}} = \frac{D_{\text{tráfego}}}{C_{\text{VPN,equipamento}}} \t
 | $t_{\text{failover}}$ | Tempo de Detecção e Comutação WAN (Failover) | $1,5\text{ a }2,5$ | $0,20\text{ a }0,50$ | $\text{s}$ | Ping/BFD vs. *SpeedFusion Hot Failover* ($<200\text{ ms}$) |
 | $t_{\text{watchdog}}$ | Tempo de Acionamento do Watchdog (Rota 8) | $1,50$ | $1,50$ | $\text{s}$ | Aciona estacionamento dinâmico local $< 5\text{ ms}$ |
 | $U_{\text{CPU,elev}}$ | Carga de CPU no Cenário Elevado ($18,20\text{ Mbps}$) | OCC $9\%$ / RSV $18\%$ / Pi4 $10\%$ | OCC $2,1\%$ / RSV $12\%$ / i5 $4,5\%$ | $\%$ | `Kiloview S2` retira $90\%$ da carga da placa de borda |
-| $\text{CAPEX}$ | Investimento Total de Hardware (8 Rotas) | $\text{R\$ } 12.882,00$ ($\text{R\$ } 10.682$ $1\times$ LEO) | $\text{R\$ } 32.863,00$ (Op2B: $\text{R\$ } 20.563$) | $\text{R\$}$ | Cotações auditadas no mercado nacional/importação |
+| $\text{CAPEX}$ | Investimento Total de Hardware (8 Rotas) | R\$ 12.882,00 (R\$ 10.682 c/ $1\times$ LEO) | R\$ 32.863,00 (Op2B: R\$ 20.563) | R\$ (BRL) | Cotações auditadas no mercado nacional/importação |
 
 ---
 
@@ -219,8 +219,8 @@ $$U_{\text{CPU,VPN}} = \frac{D_{\text{tráfego}}}{C_{\text{VPN,equipamento}}} \t
 Ao executar `python3 simulador_rov.py`, o programa gera automaticamente:
 
 - **Relatórios Técnicos em Markdown (`resultados/`):**
-  - [`resultados/RELATORIO_OPCAO_1_CUSTO_MINIMO.md`](./resultados/RELATORIO_OPCAO_1_CUSTO_MINIMO.md): Relatório completo da **Opção 1 ($\text{R\$ } 12.882,00$)**.
-  - [`resultados/RELATORIO_OPCAO_2_ALTA_RESILIENCIA.md`](./resultados/RELATORIO_OPCAO_2_ALTA_RESILIENCIA.md): Relatório completo da **Opção 2 ($\text{R\$ } 32.863,00$ / 2B: $\text{R\$ } 20.563,00$)**.
+  - [`resultados/RELATORIO_OPCAO_1_CUSTO_MINIMO.md`](./resultados/RELATORIO_OPCAO_1_CUSTO_MINIMO.md): Relatório completo da **Opção 1 (R\$ 12.882,00)**.
+  - [`resultados/RELATORIO_OPCAO_2_ALTA_RESILIENCIA.md`](./resultados/RELATORIO_OPCAO_2_ALTA_RESILIENCIA.md): Relatório completo da **Opção 2 (R\$ 32.863,00 / 2B: R\$ 20.563,00)**.
   - [`resultados/RELATORIO_VALIDACAO_HIPOTESES.md`](./resultados/RELATORIO_VALIDACAO_HIPOTESES.md): Relatório comparativo consolidado confrontando Opção 1 vs. Opção 2.
 - **Matrizes de Dados e Variáveis (`resultados/dados/`):**
   - [`resultados/dados/matriz_variaveis_hardware_op1_op2.csv`](./resultados/dados/matriz_variaveis_hardware_op1_op2.csv): Matriz com todas as variáveis e símbolos de dimensionamento para Opção 1 e Opção 2.
@@ -228,7 +228,7 @@ Ao executar `python3 simulador_rov.py`, o programa gera automaticamente:
   - [`resultados/dados/matriz_8_rotas_opcao2.csv`](./resultados/dados/matriz_8_rotas_opcao2.csv): Matriz completa das 8 rotas calculada para a Opção 2.
   - [`resultados/dados/matriz_8_rotas_kurose.csv`](./resultados/dados/matriz_8_rotas_kurose.csv): Matriz unificada (Opção 1 + Opção 2).
   - [`resultados/dados/orcamento_bom_op1_op2.csv`](./resultados/dados/orcamento_bom_op1_op2.csv): Lista de materiais (BOM) e cotações auditáveis.
-  - [`resultados/dados/simulacao_missao_op1_vs_op2.csv`](./resultados/dados/simulacao_missao_op1_vs_op2.csv): Série temporal de $300\text{ s}$ comparando as duas opções.
+  - [`resultados/dados/simulacao_missao_op1_vs_op2.csv`](./resultados/dados/simulacao_missao_op1_vs_op2.csv): Série temporal de $120\text{ s}$ comparando as duas opções.
   - [`resultados/dados/resumo_validacao.json`](./resultados/dados/resumo_validacao.json): Arquivo JSON estruturado com todos os parâmetros e resultados.
 - **Gráficos de Alta Resolução (`resultados/graficos/` e cópias em `figuras/` com os nomes exatos dos placeholders do LaTeX):**
   - [`resultados/graficos/01_comparativo_rtt_8_rotas_op1_op2.png`](./resultados/graficos/01_comparativo_rtt_8_rotas_op1_op2.png) (e [`figuras/grafico_latencia_rotas.png`](./figuras/grafico_latencia_rotas.png))

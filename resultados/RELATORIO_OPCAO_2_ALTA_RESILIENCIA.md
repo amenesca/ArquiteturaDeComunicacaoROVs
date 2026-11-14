@@ -35,7 +35,7 @@
 ## 3. Validação de Engenharia de Tráfego, Orçamento de Enlace (20 km) e CPU
 
 1. **Impacto do Encoder Dedicado H.265 (`Kiloview S2`) no Dimensionamento de Upload:**
-   - Sem compressão HEVC dedicada (em H.264 bruto), o Cenário Elevado exige **$29,29\text{ Mbps}$** ($21,30 \times 1,10 \times 1,25$), o que **inviabiliza** as Rotas 1, 2, 3, 5, 6-LEO e 7 (limitadas a $15\text{–}20\text{ Mbps}$ de upload).
+   - Sem compressão HEVC dedicada (em H.264 bruto), o Cenário Elevado exige **$29,29\text{ Mbps}$** ($21,30 \times 1,10 \times 1,25$), o que **inviabiliza** as Rotas 1, 2, 3, 5, 6-LEO e 7 (limitadas a $15\text{ a }20\text{ Mbps}$ de upload).
    - Com o **Kiloview S2 H.265** ($d_{\text{enc}} = 14,0\text{ ms}$ em ASIC), a demanda cai para **$3,60\text{ Mbps}$ (Reduzido)**, **$8,80\text{ Mbps}$ (Intermediário)** e **$18,20\text{ Mbps}$ (Elevado)**, permitindo que as Rotas 1, 2, 4, 6-Fibra e 6-LEO suportem o Cenário Elevado com folga!
 2. **Orçamento de Enlace Rádio 4G/LTE Offshore a $20\text{ km}$ (700 MHz):**
    - $\text{EIRP}_{\text{RSV}} = P_{\text{tx,4G}} (+23.0\text{ dBm}) + G_{\text{sist,RSV}} (+5.2\text{ dBi}) = +28.2\text{ dBm}$
@@ -50,14 +50,14 @@
 
 | Item | Equipamento Selecionado | Zona de Instalação | Qtd. | Preço Unit. | Subtotal | Faixa de Mercado Observada |
 | :---: | :--- | :--- | :---: | :---: | :---: | :--- |
-| **1** | Roteador Concentrador MikroTik RB5009UG+S+IN (10G SFP+ / VPN 1 Gbps) | Zona 1 (1x OCC Macaé) + Zona 2 (1x FPSO) | 2 | R$ 1,450.00 | **R$ 2,900.00** | R$ 1.450,00 a R$ 2.167,49 |
-| **2** | Gateway Marítimo SD-WAN Peplink MAX BR1 Mini (HW3) LTE-A | Zona 3 (RSV - Navio de Apoio) | 1 | R$ 3,300.00 | **R$ 3,300.00** | R$ 3.100,00 a R$ 4.200,00 |
-| **3** | Antena Marítima Oficial Poynting OMNI-402-5G (2x2 MIMO IP68) | Zona 3 (Mastro do RSV) | 1 | R$ 2,796.00 | **R$ 2,796.00** | R$ 2.650,00 a R$ 3.400,00 |
-| **4** | Terminal Starlink Flat High Performance (RSV) + Starlink Standard (FPSO) | Zona 3 (1x RSV HP) + Zona 2 (1x FPSO Std) | 2 | R$ 8,350.00 | **R$ 16,700.00** | R$ 15.299,00 a R$ 18.900,00 (Op2B c/ 2x Std: R$ 4.400,00) |
-| **5A** | Encoder de Vídeo Dedicado Kiloview S2 (H.265/H.264 Hardware) | Zona 4 (Console Topside Superfície) | 1 | R$ 3,167.00 | **R$ 3,167.00** | R$ 2.950,00 a R$ 3.590,00 |
-| **5B** | Mini PC Industrial Fanless x86 (Core i5, 8GB, SSD, Linux PREEMPT-RT) | Zona 4 (Console Topside Superfície) | 1 | R$ 2,100.00 | **R$ 2,100.00** | R$ 1.950,00 a R$ 2.600,00 |
-| **6** | Ponte Ethernet Umbilical Blue Robotics Fathom-X (Par) | Zona 4 (1x Topside + 1x Garrafa ROV) | 1 | R$ 950.00 | **R$ 950.00** | R$ 850,00 a R$ 1.150,00 |
-| **7** | Switch Industrial Gerenciável PoE+ Teltonika TSW202 (Trilho DIN) | Zona 4 (Console Topside Superfície) | 1 | R$ 950.00 | **R$ 950.00** | R$ 900,00 a R$ 1.350,00 |
-| **—** | **TOTAL CAPEX PADRONIZADO (8 ROTAS SIMULTÂNEAS)** | **4 Zonas Físicas Cobertas** | **—** | **—** | **R$ 32,863.00** | **Variante Otimizada: R$ 20,563.00** |
+| **1** | Roteador Concentrador MikroTik RB5009UG+S+IN (10G SFP+ / VPN 1 Gbps) | Zona 1 (1x OCC Macaé) + Zona 2 (1x FPSO) | 2 | R\$ 1,450.00 | **R\$ 2,900.00** | R\$ 1.450,00 a R\$ 2.167,49 |
+| **2** | Gateway Marítimo SD-WAN Peplink MAX BR1 Mini (HW3) LTE-A | Zona 3 (RSV - Navio de Apoio) | 1 | R\$ 3,300.00 | **R\$ 3,300.00** | R\$ 3.100,00 a R\$ 4.200,00 |
+| **3** | Antena Marítima Oficial Poynting OMNI-402-5G (2x2 MIMO IP68) | Zona 3 (Mastro do RSV) | 1 | R\$ 2,796.00 | **R\$ 2,796.00** | R\$ 2.650,00 a R\$ 3.400,00 |
+| **4** | Terminal Starlink Flat High Performance (RSV) + Starlink Standard (FPSO) | Zona 3 (1x RSV HP) + Zona 2 (1x FPSO Std) | 2 | R\$ 8,350.00 | **R\$ 16,700.00** | R\$ 15.299,00 a R\$ 18.900,00 (Op2B c/ 2x Std: R\$ 4.400,00) |
+| **5A** | Encoder de Vídeo Dedicado Kiloview S2 (H.265/H.264 Hardware) | Zona 4 (Console Topside Superfície) | 1 | R\$ 3,167.00 | **R\$ 3,167.00** | R\$ 2.950,00 a R\$ 3.590,00 |
+| **5B** | Mini PC Industrial Fanless x86 (Core i5, 8GB, SSD, Linux PREEMPT-RT) | Zona 4 (Console Topside Superfície) | 1 | R\$ 2,100.00 | **R\$ 2,100.00** | R\$ 1.950,00 a R\$ 2.600,00 |
+| **6** | Ponte Ethernet Umbilical Blue Robotics Fathom-X (Par) | Zona 4 (1x Topside + 1x Garrafa ROV) | 1 | R\$ 950.00 | **R\$ 950.00** | R\$ 850,00 a R\$ 1.150,00 |
+| **7** | Switch Industrial Gerenciável PoE+ Teltonika TSW202 (Trilho DIN) | Zona 4 (Console Topside Superfície) | 1 | R\$ 950.00 | **R\$ 950.00** | R\$ 900,00 a R\$ 1.350,00 |
+| **—** | **TOTAL CAPEX PADRONIZADO (8 ROTAS SIMULTÂNEAS)** | **4 Zonas Físicas Cobertas** | **—** | **—** | **R\$ 32,863.00** | **Variante Otimizada: R\$ 20,563.00** |
 
 - **OPEX Mensal Estimado (Conectividade LEO + 4G/5G Costeiro + Backhaul OCC):** `R$ 1,530.00/mês` a `R$ 8,600.00/mês`.

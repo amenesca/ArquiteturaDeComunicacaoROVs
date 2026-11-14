@@ -1590,10 +1590,11 @@ def gerar_relatorio_individual_opcao(
     bom_op = [b for b in bom_todos if b["opcao"] == f"Opção {hw.id_opcao}"]
     linhas_bom = "\n".join(
         f"| **{b['item']}** | {b['equipamento']} | {b['zona_instalacao']} | {b['qtd']} | "
-        f"R$ {b['preco_unit_brl']:,.2f} | **R$ {b['subtotal_brl']:,.2f}** | {b['faixa_mercado_brl']} |"
+        f"R\\$ {b['preco_unit_brl']:,.2f} | **R\\$ {b['subtotal_brl']:,.2f}** | {str(b['faixa_mercado_brl']).replace('R$', 'R\\$')} |"
         for b in bom_op
     )
     tabela_rotas = formatar_tabela_rotas_md(rotas_calc)
+    foco_md = hw.descricao_foco.replace("R$", "R\\$")
 
     texto = f"""# Relatório Técnico de Dimensionamento e Simulação — {hw.nome_opcao}
 **HackIES 2026 · Desafio 1 (D01) — BRS Robótica Submarina**
@@ -1604,7 +1605,7 @@ def gerar_relatorio_individual_opcao(
 
 ## 1. Arquitetura Física Selecionada por Zona ({hw.codigo_opcao})
 
-- **Foco de Engenharia:** {hw.descricao_foco}
+- **Foco de Engenharia:** {foco_md}
 - **Zona 1 — OCC Macaé (Terra):** `{hw.eq_zona1_occ}` ($C_{{\\text{{VPN,OCC}}}} = {hw.c_vpn_occ_mbps:.0f}\\text{{ Mbps}}$ WG / ${hw.c_vpn_occ_ipsec_mbps:.0f}\\text{{ Mbps}}$ IPsec, $d_{{\\text{{proc,OCC}}}} = {hw.d_proc_occ_ms:.2f}\\text{{ ms}}$)
 - **Zona 2 — Borda BRS no FPSO (Plataforma):** `{hw.eq_zona2_fpso}` ($d_{{\\text{{proc,FPSO}}}} = {hw.d_proc_fpso_ms:.2f}\\text{{ ms}}$)
 - **Zona 3 — Borda BRS no RSV (Embarcação de Apoio):** `{hw.eq_zona3_rsv_gw}` ($C_{{\\text{{VPN,RSV}}}} = {hw.c_vpn_rsv_mbps:.0f}\\text{{ Mbps}}$, $d_{{\\text{{proc,RSV}}}} = {hw.d_proc_rsv_ms:.2f}\\text{{ ms}}$) + `{hw.eq_zona3_rsv_antena}` ($G_{{\\text{{sist,RSV}}}} = +{hw.g_sist_rsv_dbi:.1f}\\text{{ dBi}}$)
@@ -1622,7 +1623,7 @@ def gerar_relatorio_individual_opcao(
 ## 3. Validação de Engenharia de Tráfego, Orçamento de Enlace (20 km) e CPU
 
 1. **Impacto do Encoder Dedicado H.265 (`Kiloview S2`) no Dimensionamento de Upload:**
-   - Sem compressão HEVC dedicada (em H.264 bruto), o Cenário Elevado exige **$29,29\\text{{ Mbps}}$** ($21,30 \\times 1,10 \\times 1,25$), o que **inviabiliza** as Rotas 1, 2, 3, 5, 6-LEO e 7 (limitadas a $15\\text{{–}}20\\text{{ Mbps}}$ de upload).
+   - Sem compressão HEVC dedicada (em H.264 bruto), o Cenário Elevado exige **$29,29\\text{{ Mbps}}$** ($21,30 \\times 1,10 \\times 1,25$), o que **inviabiliza** as Rotas 1, 2, 3, 5, 6-LEO e 7 (limitadas a $15\\text{{ a }}20\\text{{ Mbps}}$ de upload).
    - Com o **Kiloview S2 H.265** ($d_{{\\text{{enc}}}} = 14,0\\text{{ ms}}$ em ASIC), a demanda cai para **$3,60\\text{{ Mbps}}$ (Reduzido)**, **$8,80\\text{{ Mbps}}$ (Intermediário)** e **$18,20\\text{{ Mbps}}$ (Elevado)**, permitindo que as Rotas 1, 2, 4, 6-Fibra e 6-LEO suportem o Cenário Elevado com folga!
 2. **Orçamento de Enlace Rádio 4G/LTE Offshore a $20\\text{{ km}}$ (700 MHz):**
    - $\\text{{EIRP}}_{{\\text{{RSV}}}} = P_{{\\text{{tx,4G}}}} (+{lb['p_tx_4g_dbm']:.1f}\\text{{ dBm}}) + G_{{\\text{{sist,RSV}}}} (+{lb['g_sist_rsv_dbi']:.1f}\\text{{ dBi}}) = +{lb['eirp_rsv_dbm']:.1f}\\text{{ dBm}}$
@@ -1638,7 +1639,7 @@ def gerar_relatorio_individual_opcao(
 | Item | Equipamento Selecionado | Zona de Instalação | Qtd. | Preço Unit. | Subtotal | Faixa de Mercado Observada |
 | :---: | :--- | :--- | :---: | :---: | :---: | :--- |
 {linhas_bom}
-| **—** | **TOTAL CAPEX PADRONIZADO (8 ROTAS SIMULTÂNEAS)** | **4 Zonas Físicas Cobertas** | **—** | **—** | **R$ {hw.capex_padrao_brl:,.2f}** | **Variante Otimizada: R$ {hw.capex_otimizado_brl:,.2f}** |
+| **—** | **TOTAL CAPEX PADRONIZADO (8 ROTAS SIMULTÂNEAS)** | **4 Zonas Físicas Cobertas** | **—** | **—** | **R\\$ {hw.capex_padrao_brl:,.2f}** | **Variante Otimizada: R\\$ {hw.capex_otimizado_brl:,.2f}** |
 
 - **OPEX Mensal Estimado (Conectividade LEO + 4G/5G Costeiro + Backhaul OCC):** `R$ {hw.opex_mensal_min_brl:,.2f}/mês` a `R$ {hw.opex_mensal_max_brl:,.2f}/mês`.
 """
@@ -1656,7 +1657,7 @@ def gerar_relatorio_consolidado_comparativo(
     resumo_sockets: Dict,
 ) -> None:
     linhas_vars = "\n".join(
-        f"| `{v['simbolo']}` | {v['variavel']} | **{v['valor_opcao_1']}** | **{v['valor_opcao_2']}** | {v['unidade']} | {v['equipamento_referencia']} |"
+        f"| `{v['simbolo']}` | {v['variavel']} | **{str(v['valor_opcao_1']).replace('R$', 'R\\$')}** | **{str(v['valor_opcao_2']).replace('R$', 'R\\$')}** | {str(v['unidade']).replace('R$', 'R\\$')} | {v['equipamento_referencia']} |"
         for v in matriz_vars
     )
     tab_op1 = formatar_tabela_rotas_md(rotas_op1)
@@ -1665,7 +1666,7 @@ def gerar_relatorio_consolidado_comparativo(
     conteudo = f"""# Relatório Consolidado de Dimensionamento Físico e Validação — Opção 1 vs. Opção 2
 **HackIES 2026 · Desafio 1 (D01) — BRS Robótica Submarina**
 
-> **Rastreabilidade Metodológica:** Este relatório consolida os cálculos de engenharia das **8 Rotas** do Desafio D01 pautados nas escolhas reais de hardware da **Opção 1 (Custo Mínimo Viável com Encoder Dedicado — R$ 12.882,00)** e da **Opção 2 (Alta Margem e Resiliência Offshore — R$ 32.863,00 / Opção 2B: R$ 20.563,00)**, preservando integralmente o escopo estrutural definido em `Doc_Hackeis.pdf`.
+> **Rastreabilidade Metodológica:** Este relatório consolida os cálculos de engenharia das **8 Rotas** do Desafio D01 pautados nas escolhas reais de hardware da **Opção 1 (Custo Mínimo Viável com Encoder Dedicado — R\\$ 12.882,00)** e da **Opção 2 (Alta Margem e Resiliência Offshore — R\\$ 32.863,00 / Opção 2B: R\\$ 20.563,00)**, preservando integralmente o escopo estrutural definido em `Doc_Hackeis.pdf`.
 
 ---
 

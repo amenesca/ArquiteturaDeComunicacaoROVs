@@ -7,7 +7,7 @@
 
 ## 1. Arquitetura Física Selecionada por Zona (OPCAO_1)
 
-- **Foco de Engenharia:** Minimização do CAPEX (R$ 12.882,00 p/ 8 rotas simultâneas) mantendo compressão H.265 em hardware (Kiloview S2), WebRTC Zero-Copy (Raspberry Pi 4), roteadores SFP com IPsec HW (MikroTik hEX S) e gateway celular Cat 6 (Teltonika RUTX11).
+- **Foco de Engenharia:** Minimização do CAPEX (R\$ 12.882,00 p/ 8 rotas simultâneas) mantendo compressão H.265 em hardware (Kiloview S2), WebRTC Zero-Copy (Raspberry Pi 4), roteadores SFP com IPsec HW (MikroTik hEX S) e gateway celular Cat 6 (Teltonika RUTX11).
 - **Zona 1 — OCC Macaé (Terra):** `MikroTik hEX S (RB760iGS) [MT7621A Dual-Core 880 MHz, SFP 1.25G]` ($C_{\text{VPN,OCC}} = 200\text{ Mbps}$ WG / $470\text{ Mbps}$ IPsec, $d_{\text{proc,OCC}} = 0.40\text{ ms}$)
 - **Zona 2 — Borda BRS no FPSO (Plataforma):** `MikroTik hEX S (RB760iGS) + Starlink Standard Kit (Gen 3)` ($d_{\text{proc,FPSO}} = 0.40\text{ ms}$)
 - **Zona 3 — Borda BRS no RSV (Embarcação de Apoio):** `Teltonika RUTX11 (LTE Cat 6 2xCA 300/50 Mbps, Dual-SIM, RutOS PBR)` ($C_{\text{VPN,RSV}} = 100\text{ Mbps}$, $d_{\text{proc,RSV}} = 0.60\text{ ms}$) + `Par Antenas Omni Outdoor MIMO 2x2 (7 dBi, IP67) + Cabos LMR-400` ($G_{\text{sist,RSV}} = +4.8\text{ dBi}$)
@@ -35,7 +35,7 @@
 ## 3. Validação de Engenharia de Tráfego, Orçamento de Enlace (20 km) e CPU
 
 1. **Impacto do Encoder Dedicado H.265 (`Kiloview S2`) no Dimensionamento de Upload:**
-   - Sem compressão HEVC dedicada (em H.264 bruto), o Cenário Elevado exige **$29,29\text{ Mbps}$** ($21,30 \times 1,10 \times 1,25$), o que **inviabiliza** as Rotas 1, 2, 3, 5, 6-LEO e 7 (limitadas a $15\text{–}20\text{ Mbps}$ de upload).
+   - Sem compressão HEVC dedicada (em H.264 bruto), o Cenário Elevado exige **$29,29\text{ Mbps}$** ($21,30 \times 1,10 \times 1,25$), o que **inviabiliza** as Rotas 1, 2, 3, 5, 6-LEO e 7 (limitadas a $15\text{ a }20\text{ Mbps}$ de upload).
    - Com o **Kiloview S2 H.265** ($d_{\text{enc}} = 14,0\text{ ms}$ em ASIC), a demanda cai para **$3,60\text{ Mbps}$ (Reduzido)**, **$8,80\text{ Mbps}$ (Intermediário)** e **$18,20\text{ Mbps}$ (Elevado)**, permitindo que as Rotas 1, 2, 4, 6-Fibra e 6-LEO suportem o Cenário Elevado com folga!
 2. **Orçamento de Enlace Rádio 4G/LTE Offshore a $20\text{ km}$ (700 MHz):**
    - $\text{EIRP}_{\text{RSV}} = P_{\text{tx,4G}} (+23.0\text{ dBm}) + G_{\text{sist,RSV}} (+4.8\text{ dBi}) = +27.8\text{ dBm}$
@@ -50,14 +50,14 @@
 
 | Item | Equipamento Selecionado | Zona de Instalação | Qtd. | Preço Unit. | Subtotal | Faixa de Mercado Observada |
 | :---: | :--- | :--- | :---: | :---: | :---: | :--- |
-| **1** | Roteador MikroTik hEX S (RB760iGS) (VPN/Firewall/QoS/SFP) | Zona 1 (1x OCC Macaé) + Zona 2 (1x FPSO) | 2 | R$ 460.00 | **R$ 920.00** | R$ 449,90 a R$ 799,00 |
-| **2** | Gateway Industrial 4G Cat 6 + SD-WAN Teltonika RUTX11 | Zona 3 (RSV - Navio de Apoio) | 1 | R$ 1,985.00 | **R$ 1,985.00** | R$ 1.985,00 a R$ 3.052,06 |
-| **3** | Conjunto Antenas Outdoor MIMO 4G 7 dBi + Cabos LMR-400 | Zona 3 (Mastro do RSV) | 1 | R$ 680.00 | **R$ 680.00** | R$ 550,00 a R$ 820,00 |
-| **4** | Terminal Satelital LEO Starlink Standard Kit (Gen 3 / V4) | Zona 3 (1x RSV) + Zona 2 (1x FPSO) | 2 | R$ 2,200.00 | **R$ 4,400.00** | R$ 1.499,00 a R$ 2.400,00 |
-| **5A** | Encoder de Vídeo Dedicado Kiloview S2 (H.265/H.264 Hardware) | Zona 4 (Console Topside Superfície) | 1 | R$ 3,167.00 | **R$ 3,167.00** | R$ 2.950,00 a R$ 3.590,00 |
-| **5B** | Computador de Borda Raspberry Pi 4 Model B (4GB) | Zona 4 (Console Topside Superfície) | 1 | R$ 560.00 | **R$ 560.00** | R$ 470,00 a R$ 1.109,00 |
-| **6** | Ponte Ethernet Umbilical Blue Robotics Fathom-X (Par) | Zona 4 (1x Topside + 1x Garrafa ROV) | 1 | R$ 950.00 | **R$ 950.00** | R$ 850,00 a R$ 1.150,00 |
-| **7** | Switch Gigabit Gerenciável 5 Portas TP-Link TL-SG105E / RB260GS | Zona 4 (Console Topside Superfície) | 1 | R$ 220.00 | **R$ 220.00** | R$ 144,90 a R$ 249,00 |
-| **—** | **TOTAL CAPEX PADRONIZADO (8 ROTAS SIMULTÂNEAS)** | **4 Zonas Físicas Cobertas** | **—** | **—** | **R$ 12,882.00** | **Variante Otimizada: R$ 10,682.00** |
+| **1** | Roteador MikroTik hEX S (RB760iGS) (VPN/Firewall/QoS/SFP) | Zona 1 (1x OCC Macaé) + Zona 2 (1x FPSO) | 2 | R\$ 460.00 | **R\$ 920.00** | R\$ 449,90 a R\$ 799,00 |
+| **2** | Gateway Industrial 4G Cat 6 + SD-WAN Teltonika RUTX11 | Zona 3 (RSV - Navio de Apoio) | 1 | R\$ 1,985.00 | **R\$ 1,985.00** | R\$ 1.985,00 a R\$ 3.052,06 |
+| **3** | Conjunto Antenas Outdoor MIMO 4G 7 dBi + Cabos LMR-400 | Zona 3 (Mastro do RSV) | 1 | R\$ 680.00 | **R\$ 680.00** | R\$ 550,00 a R\$ 820,00 |
+| **4** | Terminal Satelital LEO Starlink Standard Kit (Gen 3 / V4) | Zona 3 (1x RSV) + Zona 2 (1x FPSO) | 2 | R\$ 2,200.00 | **R\$ 4,400.00** | R\$ 1.499,00 a R\$ 2.400,00 |
+| **5A** | Encoder de Vídeo Dedicado Kiloview S2 (H.265/H.264 Hardware) | Zona 4 (Console Topside Superfície) | 1 | R\$ 3,167.00 | **R\$ 3,167.00** | R\$ 2.950,00 a R\$ 3.590,00 |
+| **5B** | Computador de Borda Raspberry Pi 4 Model B (4GB) | Zona 4 (Console Topside Superfície) | 1 | R\$ 560.00 | **R\$ 560.00** | R\$ 470,00 a R\$ 1.109,00 |
+| **6** | Ponte Ethernet Umbilical Blue Robotics Fathom-X (Par) | Zona 4 (1x Topside + 1x Garrafa ROV) | 1 | R\$ 950.00 | **R\$ 950.00** | R\$ 850,00 a R\$ 1.150,00 |
+| **7** | Switch Gigabit Gerenciável 5 Portas TP-Link TL-SG105E / RB260GS | Zona 4 (Console Topside Superfície) | 1 | R\$ 220.00 | **R\$ 220.00** | R\$ 144,90 a R\$ 249,00 |
+| **—** | **TOTAL CAPEX PADRONIZADO (8 ROTAS SIMULTÂNEAS)** | **4 Zonas Físicas Cobertas** | **—** | **—** | **R\$ 12,882.00** | **Variante Otimizada: R\$ 10,682.00** |
 
 - **OPEX Mensal Estimado (Conectividade LEO + 4G/5G Costeiro + Backhaul OCC):** `R$ 589.00/mês` a `R$ 2,080.00/mês`.
