@@ -1,0 +1,841 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HACKIES 2026 · Etapa 2 — Cockpit Ao Vivo HIL (OCC Macaé ↔ Raspberry Pi 4 ↔ ESP32 ROV)</title>
+  <style>
+    :root {
+      --bg-dark: #060d18;
+      --bg-panel: #0d1829;
+      --bg-card: #122238;
+      --border: #203756;
+      --text-main: #eaf2fb;
+      --text-muted: #8da6c4;
+      --accent-cyan: #00d4ff;
+      --accent-green: #10b981;
+      --accent-amber: #f59e0b;
+      --accent-red: #ef4444;
+      --accent-purple: #a855f7;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg-dark);
+      color: var(--text-main);
+      line-height: 1.4;
+      padding: 12px 16px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      background: linear-gradient(90deg, #0b192c 0%, #132a46 100%);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 18px;
+      margin-bottom: 12px;
+      gap: 10px;
+    }
+    .title-block h1 {
+      font-size: 1.15rem;
+      color: var(--accent-cyan);
+      letter-spacing: 0.3px;
+    }
+    .title-block p {
+      font-size: 0.80rem;
+      color: var(--text-muted);
+    }
+    .status-badges {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .badge {
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      border: 1px solid transparent;
+    }
+    .badge-conn { background: rgba(16,185,129,0.15); color: #34d399; border-color: #10b981; }
+    .badge-local { background: rgba(0,212,255,0.14); color: #38bdf8; border-color: #00d4ff; }
+    .badge-state-0 { background: rgba(16,185,129,0.2); color: #34d399; border-color: #10b981; }
+    .badge-state-1 { background: rgba(245,158,11,0.22); color: #fbbf24; border-color: #f59e0b; }
+    .badge-state-2, .badge-state-3 { background: rgba(239,68,68,0.25); color: #fca5a5; border-color: #ef4444; }
+    .badge-state-4 { background: rgba(168,85,247,0.25); color: #d8b4fe; border-color: #a855f7; }
+
+    .grid-main {
+      display: grid;
+      grid-template-columns: 330px 1fr 360px;
+      gap: 12px;
+    }
+    @media (max-width: 1280px) {
+      .grid-main { grid-template-columns: 1fr; }
+    }
+    .panel {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+    .panel-title {
+      font-size: 0.86rem;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--accent-cyan);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    label {
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      display: block;
+      margin-bottom: 4px;
+    }
+    select, button {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-main);
+      font-size: 0.82rem;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    button:hover { filter: brightness(1.15); }
+    .btn-fault {
+      text-align: left;
+      font-weight: 600;
+      margin-bottom: 5px;
+      border-left: 4px solid var(--accent-amber);
+    }
+    .btn-fault.active {
+      background: rgba(239, 68, 68, 0.28);
+      border-color: var(--accent-red);
+      color: #fecaca;
+    }
+    .btn-normal {
+      border-left: 4px solid var(--accent-green);
+      font-weight: 700;
+    }
+    .btn-resume {
+      background: linear-gradient(90deg, #059669 0%, #10b981 100%);
+      color: #ffffff;
+      font-weight: 700;
+      border: none;
+      padding: 10px;
+      font-size: 0.86rem;
+    }
+    .btn-resume:disabled {
+      background: #1e293b;
+      color: #64748b;
+      cursor: not-allowed;
+    }
+    .btn-stale {
+      background: #1e293b;
+      border: 1px dashed var(--accent-purple);
+      color: #d8b4fe;
+      font-weight: 600;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+    .kpi-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 10px;
+    }
+    .kpi-label {
+      font-size: 0.72rem;
+      color: var(--text-muted);
+    }
+    .kpi-val {
+      font-size: 1.22rem;
+      font-weight: 700;
+      margin-top: 2px;
+      font-variant-numeric: tabular-nums;
+    }
+    .kpi-sub {
+      font-size: 0.70rem;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+    .dual-age-box {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .age-card {
+      background: #091526;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+    .age-bar-bg {
+      width: 100%;
+      height: 8px;
+      background: #1e293b;
+      border-radius: 4px;
+      overflow: hidden;
+      margin-top: 6px;
+    }
+    .age-bar-fill {
+      height: 100%;
+      width: 10%;
+      transition: width 0.1s linear;
+    }
+    canvas {
+      width: 100%;
+      background: #07111f;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    .clock-cam-box {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+    }
+    .ms-counter {
+      font-family: 'Courier New', monospace;
+      font-size: 1.65rem;
+      font-weight: 800;
+      color: #00ffcc;
+      background: #020810;
+      border: 1px solid #00d4ff;
+      border-radius: 6px;
+      padding: 8px;
+      text-align: center;
+      letter-spacing: 1px;
+    }
+    video {
+      width: 100%;
+      height: 110px;
+      object-fit: cover;
+      background: #020810;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+    .log-list {
+      max-height: 175px;
+      overflow-y: auto;
+      font-family: monospace;
+      font-size: 0.74rem;
+      background: #06101e;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px;
+    }
+    .log-item {
+      padding: 3px 0;
+      border-bottom: 1px solid rgba(255,255,255,0.05);
+    }
+    .pwm-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      margin-bottom: 3px;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="title-block">
+    <h1>HACKIES 2026 · DESAFIO 1 (D01) — COCKPIT AO VIVO DE BANCADA (ETAPA 2 HIL)</h1>
+    <p>Validação Experimental Seções 6 e 7.6 do Relatório Final: Idade do Comando (↓) vs. Idade da Imagem (↑), Mediana/P95 e Retomada Assistida</p>
+  </div>
+  <div class="status-badges">
+    <span id="connBadge" class="badge badge-local">MODO BANCADA AUTÔNOMO / HTTP</span>
+    <span id="fsmBadge" class="badge badge-state-0">ESTADO 0: OPERAÇÃO REMOTA NOMINAL (OCC MACAÉ)</span>
+  </div>
+</header>
+
+<div class="grid-main">
+  <!-- COLUNA ESQUERDA: CONFIGURAÇÃO E INJEÇÃO DOS 4 MODOS DE FALHA DA TABELA 5 -->
+  <div class="panel">
+    <div class="panel-title">
+      <span>1. Bancada SD-WAN & Rotas</span>
+      <span id="hwTag" style="font-size:0.72rem;color:var(--text-muted);">Opção 1</span>
+    </div>
+
+    <div>
+      <label for="selOpcao">Arquitetura Física de Borda (Tabela 8 / Seção 7.5):</label>
+      <select id="selOpcao" onchange="atualizarConfig()">
+        <option value="1">Opção 1 — COTS Validada (Peplink + Jetson + RPi4)</option>
+        <option value="2">Opção 2 — Integrada Industrial (Roteador + FPGA)</option>
+        <option value="2B">Opção 2B — Híbrida Recomendada (Roteador + FPGA + RPi4)</option>
+      </select>
+    </div>
+
+    <div>
+      <label for="selRota">Rota Emulada no Raspberry Pi (tc netem / Multi-WAN):</label>
+      <select id="selRota" onchange="atualizarConfig()">
+        <option value="1">Rota 1 — Fibra + 4G/LTE Offshore (Simétrica)</option>
+        <option value="2">Rota 2 — Satélite LEO Direto no RSV</option>
+        <option value="3">Rota 3 — Ponte Satélite LEO FPSO + 4G</option>
+        <option value="4" selected>Rota 4 — Assimétrica: Ida 4G (↓) / Volta LEO (↑)</option>
+        <option value="5">Rota 5 — Assimétrica Inversa: Ida LEO (↓) / Volta 4G (↑)</option>
+        <option value="6F">Rota 6-Fibra — Direta no FPSO (Fibra Submarina)</option>
+        <option value="6L">Rota 6-LEO — Direta no FPSO (Alternativa LEO)</option>
+        <option value="7">Rota 7 — Acesso Celular 4G/5G Costeiro</option>
+      </select>
+    </div>
+
+    <div class="panel-title" style="margin-top:4px;">
+      <span>2. Injeção de Falhas (Tabela 5 · p. 23)</span>
+    </div>
+
+    <button id="btnFaultNone" class="btn-normal" onclick="injetarFalha('NONE')">
+      ✅ Operação Normal (Enlaces WAN + Vídeo Íntegros)
+    </button>
+    <button id="btnFaultCmd" class="btn-fault" onclick="injetarFalha('FAULT_CMD_ONLY')">
+      ⚠️ Modo 1: Queda Só do Comando ↓ (Vídeo ↑ Continua Vivo)
+    </button>
+    <button id="btnFaultVideo" class="btn-fault" onclick="injetarFalha('FAULT_VIDEO_FREEZE')">
+      ❄️ Modo 2: Imagem Congelada ↑ (Comando ↓ Continua Ativo)
+    </button>
+    <button id="btnFaultWan" class="btn-fault" onclick="injetarFalha('FAULT_DUAL_WAN')">
+      🚨 Modo 3: Blackout Simultâneo Dual-WAN (→ Rota 8 em 1,50 s)
+    </button>
+    <button id="btnFaultUmb" class="btn-fault" onclick="injetarFalha('FAULT_UMBILICAL_CUT')">
+      ✂️ Modo 4: Corte do Umbilical (→ ESP32 Embarcado Autônomo)
+    </button>
+
+    <div class="panel-title" style="margin-top:4px;">
+      <span>3. Retomada de Autoridade (Seção 6.1)</span>
+    </div>
+    <p style="font-size:0.74rem; color:var(--text-muted);">
+      Regra da Tabela 5 (p. 23): após o disparo do temporizador de <b>1,50 s</b>, o retorno do túnel <b>não</b> move o ROV sozinho. Exige estabilidade por 3,0 s e confirmação humana explícita:
+    </p>
+    <button id="btnConfirmResume" class="btn-resume" onclick="confirmarRetomada()" disabled>
+      🔓 CONFIRMAR RETOMADA DE AUTORIDADE (OCC MACAÉ)
+    </button>
+    <button class="btn-stale" onclick="injetarPacoteObsoleto()">
+      🛡️ Testar Filtro Anti-Replay (Injetar Pacote SEQ Antigo)
+    </button>
+  </div>
+
+  <!-- COLUNA CENTRAL: IDADE DO COMANDO VS. IDADE DA IMAGEM, ESTATÍSTICAS P50/P95 E CRONÔMETRO VISUAL -->
+  <div class="panel">
+    <div class="panel-title">
+      <span>Monitoramento Separado: Idade do Comando (↓) vs. Idade da Imagem (↑)</span>
+      <span id="wanSplitLabel" style="font-size:0.75rem; color:#38bdf8;">↓ 5G/LTE | ↑ LEO</span>
+    </div>
+
+    <div class="dual-age-box">
+      <div class="age-card">
+        <div style="display:flex; justify-content:space-between; align-items:baseline;">
+          <span class="kpi-label">IDADE DO COMANDO NO ROV (↓)</span>
+          <span id="valIdadeCmd" style="font-size:1.35rem; font-weight:800; color:#34d399;">25.9 ms</span>
+        </div>
+        <div class="kpi-sub" id="subIdadeCmd">Alvo Nominal ≤ 100 ms | Watchdog Rota 8 = 1500 ms</div>
+        <div class="age-bar-bg">
+          <div id="barIdadeCmd" class="age-bar-fill" style="background:#10b981; width:15%;"></div>
+        </div>
+      </div>
+
+      <div class="age-card">
+        <div style="display:flex; justify-content:space-between; align-items:baseline;">
+          <span class="kpi-label">IDADE DA IMAGEM NO OCC (↑)</span>
+          <span id="valIdadeImg" style="font-size:1.35rem; font-weight:800; color:#38bdf8;">68.9 ms</span>
+        </div>
+        <div class="kpi-sub" id="subIdadeImg">Alvo Visual ≤ 150 ms | Congelamento &gt; 350 ms Bloqueia Avanço</div>
+        <div class="age-bar-bg">
+          <div id="barIdadeImg" class="age-bar-fill" style="background:#00d4ff; width:35%;"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ESTATÍSTICAS EXIGIDAS NA SEÇÃO 7.6 (TABELA 14, P. 36): MEDIANA E P95 -->
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">RTT Mediana (P50)</div>
+        <div class="kpi-val" id="valRttMediana">74.2 ms</div>
+        <div class="kpi-sub">Janela Rolante (Tabela 14)</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">RTT Percentil 95 (P95)</div>
+        <div class="kpi-val" id="valRttP95" style="color:#fbbf24;">86.4 ms</div>
+        <div class="kpi-sub">Cauda Estatística WAN</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Latência Local Rota 8</div>
+        <div class="kpi-val" id="valRota8" style="color:#34d399;">3.55 ms</div>
+        <div class="kpi-sub">Requisito Crítico &lt; 5,0 ms</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Filtro Anti-Replay (Seq)</div>
+        <div class="kpi-val" id="valSeq">SEQ #104</div>
+        <div class="kpi-sub" id="valSeqDrop">Descartados: 0 pkts</div>
+      </div>
+    </div>
+
+    <!-- GRÁFICO EM TEMPO REAL -->
+    <canvas id="chartLatencia" width="680" height="175"></canvas>
+
+    <!-- ENSAIO DE LATÊNCIA VISUAL PONTA A PONTA (TABELA 14 - SEMANA 2) -->
+    <div class="panel-title">
+      <span>Ensaio de Latência Visual Ponta a Ponta (Tabela 14 · Semana 2)</span>
+      <button style="width:auto; padding:4px 10px; font-size:0.74rem;" onclick="ativarWebcam()">📷 Ativar Câmera USB/Celular</button>
+    </div>
+    <div class="clock-cam-box">
+      <div>
+        <div class="kpi-label" style="margin-bottom:4px;">CRONÔMETRO DE REFERÊNCIA (FILMAR COM A CÂMERA DO ROV):</div>
+        <div id="msClock" class="ms-counter">00:00.000</div>
+        <p style="font-size:0.72rem; color:var(--text-muted); margin-top:6px;">
+          Aponte a câmera conectada ao Raspberry Pi para este cronômetro. A diferença entre o número real e o exibido no quadro de vídeo ao lado comprova a <b>Idade Real da Imagem</b> perante a Banca!
+        </p>
+      </div>
+      <div>
+        <video id="webcamPreview" autoplay playsinline muted></video>
+      </div>
+    </div>
+  </div>
+
+  <!-- COLUNA DIREITA: TELEMETRIA FÍSICA (RPI4 CPU + ESP32 SENSORES E PROPULSORES) E LOG -->
+  <div class="panel">
+    <div class="panel-title">
+      <span>4. Telemetria Física (RPi4 + ESP32)</span>
+      <span id="authTag" style="font-size:0.74rem; color:#34d399;">OCC_MACAE</span>
+    </div>
+
+    <div class="kpi-grid" style="grid-template-columns: 1fr 1fr;">
+      <div class="kpi-card">
+        <div class="kpi-label">Carga CPU Raspberry Pi 4</div>
+        <div class="kpi-val" id="valCpu">8.4%</div>
+        <div class="kpi-sub">Entrada analítica: 10% (Seção 7.6)</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Temperatura SoC RPi4</div>
+        <div class="kpi-val" id="valTemp">46.2 °C</div>
+        <div class="kpi-sub">Monitoramento Térmico</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Profundidade ROV (ESP32)</div>
+        <div class="kpi-val" id="valDepth">125.00 m</div>
+        <div class="kpi-sub" id="valSpDepth">Setpoint: 125.00 m</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Rumo IMU / MPU6050</div>
+        <div class="kpi-val" id="valHeading">142.0°</div>
+        <div class="kpi-sub">Malha PID Auto-Heading</div>
+      </div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-label" style="margin-bottom:6px;">Sinais PWM nos ESCs do ESP32 (1500 µs = Neutro / Fail-Safe):</div>
+      <div class="pwm-row"><span>Propulsor Bombordo (Pino 25):</span><strong id="pwm1">1500 µs</strong></div>
+      <div class="pwm-row"><span>Propulsor Boreste (Pino 26):</span><strong id="pwm2">1500 µs</strong></div>
+      <div class="pwm-row"><span>Propulsor Vertical Heave (Pino 27):</span><strong id="pwm3">1500 µs</strong></div>
+    </div>
+
+    <div>
+      <label>Comandos Manuais de Pilotagem (Testar Bloqueio sob Falha):</label>
+      <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px;">
+        <button onclick="enviarComandoManual(45, 0, 0)">⬆️ Avançar (+45%)</button>
+        <button onclick="enviarComandoManual(0, 0, 0)">⏹️ Parar (Neutro)</button>
+        <button onclick="enviarComandoManual(-35, 0, 0)">⬇️ Recuar (-35%)</button>
+      </div>
+    </div>
+
+    <div class="panel-title">
+      <span>5. Diário de Eventos de Segurança (Failsafe)</span>
+    </div>
+    <div id="eventLog" class="log-list"></div>
+  </div>
+</div>
+
+<script>
+  // ============================================================================
+  // ESTADO HÍBRIDO: CONECTA AO SERVIDOR PYTHON (PORTA 8080) OU RODA STANDALONE
+  // ============================================================================
+  const ROTAS_LOCAL = {
+    "1": { codigo: "Rota 1", wan_down: "WAN1_LTE", wan_up: "WAN1_LTE", d_down1: 30.0, d_up1: 30.0, d_down2: 27.5, d_up2: 27.5, jit: 8.0 },
+    "2": { codigo: "Rota 2", wan_down: "WAN2_LEO", wan_up: "WAN2_LEO", d_down1: 55.0, d_up1: 60.0, d_down2: 44.0, d_up2: 48.0, jit: 18.0 },
+    "3": { codigo: "Rota 3", wan_down: "WAN2_LEO+WAN1_LTE", wan_up: "WAN1_LTE+WAN2_LEO", d_down1: 70.0, d_up1: 75.0, d_down2: 67.5, d_up2: 72.5, jit: 22.0 },
+    "4": { codigo: "Rota 4 (Assimétrica)", wan_down: "WAN1_LTE (Fibra+4G)", wan_up: "WAN2_LEO (Starlink)", d_down1: 40.0, d_up1: 90.0, d_down2: 37.5, d_up2: 75.5, jit: 15.0 },
+    "5": { codigo: "Rota 5", wan_down: "WAN2_LEO (Starlink)", wan_up: "WAN1_LTE (4G+Fibra)", d_down1: 85.0, d_up1: 45.0, d_down2: 71.5, d_up2: 42.5, jit: 20.0 },
+    "6F": { codigo: "Rota 6-Fibra", wan_down: "FIBRA_FPSO", wan_up: "FIBRA_FPSO", d_down1: 20.0, d_up1: 20.0, d_down2: 19.0, d_up2: 19.0, jit: 5.0 },
+    "6L": { codigo: "Rota 6-LEO", wan_down: "WAN2_LEO_FPSO", wan_up: "WAN2_LEO_FPSO", d_down1: 60.0, d_up1: 65.0, d_down2: 60.0, d_up2: 65.0, jit: 18.0 },
+    "7": { codigo: "Rota 7", wan_down: "WAN1_COSTEIRO", wan_up: "WAN1_COSTEIRO", d_down1: 35.0, d_up1: 40.0, d_down2: 35.0, d_up2: 40.0, jit: 12.0 }
+  };
+
+  let modoHttpAtivo = false;
+  let histIdadeCmd = [];
+  let histIdadeImg = [];
+
+  // Estado para execução standalone caso aberto via file://
+  let stLocal = {
+    opcao_hw: "1",
+    rota_key: "4",
+    falha_ativa: "NONE",
+    estado_protecao: 0,
+    autoridade_ativa: "OCC_MACAE",
+    autoridade_revogada: false,
+    ultimo_cmd_ms: performance.now(),
+    ultimo_video_ms: performance.now(),
+    inicio_estavel_ms: performance.now(),
+    inicio_recuo_ms: 0,
+    seq_atual: 100,
+    pacotes_descartados_seq: 0,
+    depth_m: 125.0,
+    sp_depth_m: 125.0,
+    heading_deg: 142.0,
+    cmd_surge: 0,
+    rtts: [74.5, 75.2, 73.8, 76.1],
+    eventos: [{ hora: new Date().toLocaleTimeString(), tipo: "BOOT", descricao: "Cockpit Ao Vivo Etapa 2 iniciado." }]
+  };
+
+  function logLocal(tipo, descricao) {
+    stLocal.eventos.unshift({ hora: new Date().toLocaleTimeString(), tipo, descricao });
+    if (stLocal.eventos.length > 15) stLocal.eventos.pop();
+  }
+
+  async function enviarAcao(payload) {
+    if (modoHttpAtivo) {
+      try {
+        await fetch("/api/action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        return;
+      } catch (e) {
+        modoHttpAtivo = false;
+      }
+    }
+    // Fallback Standalone
+    const agora = performance.now();
+    if (payload.action === "SET_CONFIG") {
+      stLocal.opcao_hw = payload.opcao_hw;
+      stLocal.rota_key = payload.rota;
+      logLocal("CONFIG", `Configuração: Opção ${stLocal.opcao_hw} | ${ROTAS_LOCAL[stLocal.rota_key].codigo}`);
+    } else if (payload.action === "SET_FAULT") {
+      stLocal.falha_ativa = payload.fault;
+      if (payload.fault === "NONE") {
+        stLocal.ultimo_cmd_ms = agora;
+        stLocal.ultimo_video_ms = agora;
+        stLocal.inicio_estavel_ms = agora;
+        logLocal("LINK_RESTORED", "Enlaces restaurados; verificando estabilidade por 3,0 s...");
+      } else {
+        stLocal.inicio_estavel_ms = 0;
+        logLocal("FAULT_INJECTED", `Modo de falha ativado: ${payload.fault}`);
+      }
+    } else if (payload.action === "CONFIRM_RESUME") {
+      if (stLocal.falha_ativa === "NONE") {
+        stLocal.autoridade_revogada = false;
+        stLocal.estado_protecao = 0;
+        stLocal.autoridade_ativa = "OCC_MACAE";
+        stLocal.cmd_surge = 0;
+        logLocal("CONFIRM_RESUME", "Autoridade devolvida ao OCC Macaé mediante confirmação explícita do operador!");
+      }
+    } else if (payload.action === "INJECT_STALE_PACKET") {
+      stLocal.pacotes_descartados_seq += 1;
+      logLocal("SEQ_DROP", `Pacote atrasado (SEQ=${stLocal.seq_atual - 5}) descartado pelo filtro anti-replay!`);
+    } else if (payload.action === "SEND_CMD") {
+      stLocal.seq_atual += 1;
+      if (!stLocal.autoridade_revogada && stLocal.falha_ativa === "NONE") {
+        stLocal.cmd_surge = payload.surge;
+        stLocal.ultimo_cmd_ms = agora;
+      } else {
+        logLocal("CMD_BLOCKED", "Comando manual bloqueado: autoridade remota revogada ou vídeo congelado!");
+      }
+    }
+  }
+
+  function atualizarConfig() {
+    const opcao_hw = document.getElementById("selOpcao").value;
+    const rota = document.getElementById("selRota").value;
+    document.getElementById("hwTag").textContent = "Opção " + opcao_hw;
+    enviarAcao({ action: "SET_CONFIG", opcao_hw, rota, cenario_video: "elev" });
+  }
+
+  function injetarFalha(fault) {
+    enviarAcao({ action: "SET_FAULT", fault });
+  }
+
+  function confirmarRetomada() {
+    enviarAcao({ action: "CONFIRM_RESUME" });
+  }
+
+  function injetarPacoteObsoleto() {
+    enviarAcao({ action: "INJECT_STALE_PACKET" });
+  }
+
+  function enviarComandoManual(surge, sway, heave) {
+    enviarAcao({ action: "SEND_CMD", surge, sway, heave, yaw: 0 });
+  }
+
+  function passoStandalone() {
+    const agora = performance.now();
+    const r = ROTAS_LOCAL[stLocal.rota_key];
+    const op2 = stLocal.opcao_hw === "2";
+    const dDown = (op2 ? r.d_down2 : r.d_down1) + (Math.random() - 0.5) * r.jit * 0.5;
+    const dUp = (op2 ? r.d_up2 : r.d_up1) + (Math.random() - 0.5) * r.jit * 0.5;
+    const dCodec = (stLocal.opcao_hw === "2" || stLocal.opcao_hw === "2B") ? 15.0 : 17.0;
+    const dLocalR8 = (stLocal.opcao_hw === "2" || stLocal.opcao_hw === "2B") ? 3.24 : 3.55;
+
+    if (stLocal.falha_ativa === "NONE") {
+      stLocal.ultimo_cmd_ms = agora;
+      stLocal.ultimo_video_ms = agora;
+      stLocal.seq_atual += 1;
+      if (stLocal.inicio_estavel_ms === 0) stLocal.inicio_estavel_ms = agora;
+    } else if (stLocal.falha_ativa === "FAULT_CMD_ONLY") {
+      stLocal.ultimo_video_ms = agora;
+    } else if (stLocal.falha_ativa === "FAULT_VIDEO_FREEZE") {
+      stLocal.ultimo_cmd_ms = agora;
+    }
+
+    const tSemCmd = Math.max(0, agora - stLocal.ultimo_cmd_ms);
+    const tSemVid = Math.max(0, agora - stLocal.ultimo_video_ms);
+    const idadeCmd = +(dDown + 1.55 + tSemCmd).toFixed(1);
+    const idadeImg = +(dUp + 1.55 + dCodec + tSemVid).toFixed(1);
+    const rttWan = (stLocal.falha_ativa === "FAULT_DUAL_WAN" || stLocal.falha_ativa === "FAULT_UMBILICAL_CUT")
+      ? 0.0 : +(dDown + dUp).toFixed(1);
+
+    if (stLocal.falha_ativa === "NONE") {
+      stLocal.rtts.push(rttWan);
+      if (stLocal.rtts.length > 60) stLocal.rtts.shift();
+    }
+
+    // FSM Tabela 5 (p. 23)
+    if (stLocal.falha_ativa === "FAULT_UMBILICAL_CUT") {
+      stLocal.autoridade_revogada = true;
+      stLocal.estado_protecao = 3;
+      stLocal.autoridade_ativa = "ESP32_EMBARCADO_AUTONOMO";
+    } else if (tSemCmd >= 1500 || tSemVid >= 1500) {
+      if (!stLocal.autoridade_revogada) {
+        stLocal.autoridade_revogada = true;
+        stLocal.inicio_recuo_ms = agora;
+        logLocal("WATCHDOG_1500MS", "Watchdog 1,50 s vencido! Comandos invalidados e Rota 8 assumiu o ROV.");
+      }
+      stLocal.estado_protecao = 2;
+      stLocal.autoridade_ativa = "CONTROLADOR_LOCAL_ROTA8";
+    } else if (tSemCmd >= 500 || tSemVid >= 350 || rttWan > 250) {
+      if (stLocal.estado_protecao === 0) {
+        stLocal.estado_protecao = 1;
+        stLocal.autoridade_ativa = "SUPERVISAO_DEGRADACAO";
+      }
+    } else {
+      if (stLocal.autoridade_revogada && stLocal.inicio_estavel_ms > 0 && (agora - stLocal.inicio_estavel_ms) >= 3000) {
+        if (stLocal.estado_protecao !== 4) {
+          stLocal.estado_protecao = 4;
+          stLocal.autoridade_ativa = "AGUARDANDO_CONFIRMACAO_OPERADOR";
+          logLocal("READY_FOR_RESUME", "Link estável por 3,0 s. Aguardando confirmação explícita do operador!");
+        }
+      } else if (!stLocal.autoridade_revogada) {
+        stLocal.estado_protecao = 0;
+        stLocal.autoridade_ativa = "OCC_MACAE";
+      }
+    }
+
+    const sorted = [...stLocal.rtts].sort((a, b) => a - b);
+    const med = sorted[Math.floor(sorted.length / 2)] || 0;
+    const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] || 0;
+    const sOut = (stLocal.estado_protecao === 0) ? stLocal.cmd_surge : (stLocal.estado_protecao === 2 && (agora - stLocal.inicio_recuo_ms < 4500) ? -35 : 0);
+
+    return {
+      opcao_hw: stLocal.opcao_hw,
+      rota_key: stLocal.rota_key,
+      wan_down: r.wan_down,
+      wan_up: r.wan_up,
+      falha_ativa: stLocal.falha_ativa,
+      estado_protecao: stLocal.estado_protecao,
+      autoridade_ativa: stLocal.autoridade_ativa,
+      autoridade_revogada: stLocal.autoridade_revogada,
+      idade_comando_ms: idadeCmd,
+      idade_imagem_ms: idadeImg,
+      rtt_mediana_ms: med.toFixed(1),
+      rtt_p95_ms: p95.toFixed(1),
+      d_local_rota8_ms: dLocalR8,
+      seq_atual: stLocal.seq_atual,
+      pacotes_descartados_seq: stLocal.pacotes_descartados_seq,
+      depth_m: stLocal.depth_m,
+      sp_depth_m: stLocal.sp_depth_m,
+      heading_deg: stLocal.heading_deg,
+      pwm_us: [1500 + sOut * 4, 1500 + sOut * 4, 1500],
+      rpi_cpu_pct: +(8.4 + Math.random() * 1.4).toFixed(1),
+      rpi_temp_c: +(45.5 + Math.random() * 0.8).toFixed(1),
+      eventos: stLocal.eventos
+    };
+  }
+
+  function renderizarEstado(st) {
+    document.getElementById("wanSplitLabel").textContent = `↓ ${st.wan_down} | ↑ ${st.wan_up}`;
+    document.getElementById("valIdadeCmd").textContent = `${st.idade_comando_ms} ms`;
+    document.getElementById("valIdadeImg").textContent = `${st.idade_imagem_ms} ms`;
+
+    const corCmd = st.idade_comando_ms > 500 ? "#ef4444" : (st.idade_comando_ms > 100 ? "#fbbf24" : "#34d399");
+    const corImg = st.idade_imagem_ms > 350 ? "#ef4444" : (st.idade_imagem_ms > 150 ? "#fbbf24" : "#38bdf8");
+    document.getElementById("valIdadeCmd").style.color = corCmd;
+    document.getElementById("valIdadeImg").style.color = corImg;
+
+    document.getElementById("barIdadeCmd").style.width = `${Math.min(100, (st.idade_comando_ms / 1600) * 100)}%`;
+    document.getElementById("barIdadeCmd").style.background = corCmd;
+    document.getElementById("barIdadeImg").style.width = `${Math.min(100, (st.idade_imagem_ms / 1600) * 100)}%`;
+    document.getElementById("barIdadeImg").style.background = corImg;
+
+    document.getElementById("valRttMediana").textContent = `${st.rtt_mediana_ms} ms`;
+    document.getElementById("valRttP95").textContent = `${st.rtt_p95_ms} ms`;
+    document.getElementById("valRota8").textContent = `${st.d_local_rota8_ms} ms`;
+    document.getElementById("valSeq").textContent = `SEQ #${st.seq_atual}`;
+    document.getElementById("valSeqDrop").textContent = `Descartados: ${st.pacotes_descartados_seq} pkts`;
+
+    document.getElementById("valCpu").textContent = `${st.rpi_cpu_pct}%`;
+    document.getElementById("valTemp").textContent = `${st.rpi_temp_c} °C`;
+    document.getElementById("valDepth").textContent = `${Number(st.depth_m).toFixed(2)} m`;
+    document.getElementById("valSpDepth").textContent = `Setpoint: ${Number(st.sp_depth_m).toFixed(2)} m`;
+    document.getElementById("valHeading").textContent = `${Number(st.heading_deg).toFixed(1)}°`;
+    document.getElementById("authTag").textContent = st.autoridade_ativa;
+
+    document.getElementById("pwm1").textContent = `${st.pwm_us[0]} µs`;
+    document.getElementById("pwm2").textContent = `${st.pwm_us[1]} µs`;
+    document.getElementById("pwm3").textContent = `${st.pwm_us[2]} µs`;
+
+    // Badges de estado FSM
+    const fsmBadge = document.getElementById("fsmBadge");
+    const nomesEstados = {
+      0: "ESTADO 0: OPERAÇÃO REMOTA NOMINAL (OCC MACAÉ)",
+      1: "ESTADO 1: DEGRADAÇÃO (CONGELA AVANÇO + AUTO-DEPTH)",
+      2: "ESTADO 2: FAILSAFE ROTA 8 (< 5 ms) · RECUO CURTO + HOVER",
+      3: "ESTADO 3: CONTINGÊNCIA PROLONGADA / ESP32 AUTÔNOMO",
+      4: "ESTADO 4: LINK ESTÁVEL — AGUARDANDO CONFIRMAÇÃO DO OPERADOR"
+    };
+    fsmBadge.className = `badge badge-state-${st.estado_protecao}`;
+    fsmBadge.textContent = nomesEstados[st.estado_protecao] || "ESTADO DESCONHECIDO";
+
+    // Habilita botão de retomada explícita quando link está estável após revogação
+    const btnResume = document.getElementById("btnConfirmResume");
+    btnResume.disabled = !(st.autoridade_revogada && st.falha_ativa === "NONE");
+
+    // Destaca botão de falha ativo
+    const mapaBotoes = {
+      "FAULT_CMD_ONLY": "btnFaultCmd",
+      "FAULT_VIDEO_FREEZE": "btnFaultVideo",
+      "FAULT_DUAL_WAN": "btnFaultWan",
+      "FAULT_UMBILICAL_CUT": "btnFaultUmb"
+    };
+    ["btnFaultCmd", "btnFaultVideo", "btnFaultWan", "btnFaultUmb"].forEach(id => {
+      document.getElementById(id).classList.remove("active");
+    });
+    if (mapaBotoes[st.falha_ativa]) {
+      document.getElementById(mapaBotoes[st.falha_ativa]).classList.add("active");
+    }
+
+    // Atualiza histórico do gráfico
+    histIdadeCmd.push(Math.min(1600, st.idade_comando_ms));
+    histIdadeImg.push(Math.min(1600, st.idade_imagem_ms));
+    if (histIdadeCmd.length > 90) {
+      histIdadeCmd.shift();
+      histIdadeImg.shift();
+    }
+    desenharGrafico();
+
+    // Eventos
+    const logContainer = document.getElementById("eventLog");
+    logContainer.innerHTML = (st.eventos || []).map(ev =>
+      `<div class="log-item"><span style="color:#38bdf8;">[${ev.hora}]</span> <b>${ev.tipo}:</b> ${ev.descricao}</div>`
+    ).join("");
+  }
+
+  function desenharGrafico() {
+    const canvas = document.getElementById("chartLatencia");
+    const ctx = canvas.getContext("2d");
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    // Linhas de referência (100 ms comando, 350 ms congelamento vídeo, 1500 ms watchdog)
+    const maxVal = Math.max(400, ...histIdadeCmd, ...histIdadeImg);
+    const y100 = h - (100 / maxVal) * (h - 24) - 10;
+    ctx.strokeStyle = "rgba(16, 185, 129, 0.28)";
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.moveTo(0, y100); ctx.lineTo(w, y100); ctx.stroke();
+
+    const desenharSerie = (dados, cor) => {
+      if (dados.length < 2) return;
+      ctx.strokeStyle = cor;
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      dados.forEach((v, i) => {
+        const x = (i / 89) * (w - 20) + 10;
+        const y = h - (v / maxVal) * (h - 24) - 10;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    };
+
+    desenharSerie(histIdadeCmd, "#10b981");
+    desenharSerie(histIdadeImg, "#00d4ff");
+
+    ctx.fillStyle = "#10b981";
+    ctx.font = "11px sans-serif";
+    ctx.fillText("▬ Idade do Comando (↓)", 12, 16);
+    ctx.fillStyle = "#00d4ff";
+    ctx.fillText("▬ Idade da Imagem de Vídeo (↑)", 170, 16);
+  }
+
+  // Loop de telemetria a 10 Hz
+  setInterval(async () => {
+    try {
+      const resp = await fetch("/api/state", { cache: "no-store" });
+      if (resp.ok) {
+        const dados = await resp.json();
+        modoHttpAtivo = true;
+        const b = document.getElementById("connBadge");
+        b.className = "badge badge-conn";
+        b.textContent = "CONECTADO AO GATEWAY RPI4 (HTTP 8080)";
+        renderizarEstado(dados);
+        return;
+      }
+    } catch (_) {
+      modoHttpAtivo = false;
+    }
+    const b = document.getElementById("connBadge");
+    b.className = "badge badge-local";
+    b.textContent = "SIMULAÇÃO LOCAL AUTÔNOMA (STANDALONE)";
+    renderizarEstado(passoStandalone());
+  }, 100);
+
+  // Cronômetro visual de milissegundos (60 fps) para medição Glass-to-Glass da Semana 2
+  function atualizarCronometroVisual() {
+    const agora = performance.now();
+    const seg = Math.floor(agora / 1000) % 60;
+    const min = Math.floor(agora / 60000) % 60;
+    const ms = Math.floor(agora % 1000);
+    document.getElementById("msClock").textContent =
+      `${String(min).padStart(2, "0")}:${String(seg).padStart(2, "0")}.${String(ms).padStart(3, "0")}`;
+    requestAnimationFrame(atualizarCronometroVisual);
+  }
+  requestAnimationFrame(atualizarCronometroVisual);
+
+  async function ativarWebcam() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 360 } });
+      document.getElementById("webcamPreview").srcObject = stream;
+    } catch (err) {
+      alert("Não foi possível acessar a webcam neste dispositivo: " + err.message);
+    }
+  }
+</script>
+</body>
+</html>
