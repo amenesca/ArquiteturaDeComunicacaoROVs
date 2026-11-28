@@ -42,10 +42,17 @@ if [[ ! -r "$PORTA" || ! -w "$PORTA" ]]; then
 fi
 
 echo ""
+if pgrep -f "ponte_usb_desktop.py" >/dev/null 2>&1; then
+  echo "[INFO] Encerrando ponte_usb_desktop.py temporariamente para liberar $PORTA..."
+  pkill -f "ponte_usb_desktop.py" || true
+  sleep 0.5
+fi
+
 echo "=== [2/3] Fazendo Upload para $PORTA ==="
 echo "DICA: Se aparecer 'Connecting.....____', segure o botão BOOT do ESP32 por 2 segundos."
 arduino-cli upload -p "$PORTA" --fqbn "$FQBN" "$SKETCH_DIR"
 echo "=== [OK] Upload concluído em $PORTA! ==="
+echo ">>> Agora inicie a interface com: bash teste_desktop_esp32/03_iniciar_teste_desktop.sh"
 
 if [[ "$ABRIR_MONITOR" -eq 1 ]]; then
   echo "=== [3/3] Abrindo Monitor Serial (115200 bps) ==="

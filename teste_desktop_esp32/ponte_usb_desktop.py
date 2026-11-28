@@ -47,6 +47,7 @@ class ESP32DesktopBridge:
         self.conectado = False
         self.porta: Optional[str] = None
         self.raw_logs: Deque[str] = collections.deque(maxlen=20)
+        self._ultimo_init_s = 0.0
         self._ser: Any = None
         self._running = False
         self._thread: Optional[threading.Thread] = None
@@ -89,13 +90,21 @@ class ESP32DesktopBridge:
                     time.sleep(1.2)
                     continue
                 try:
-                    ser = serial.Serial(porta, self.baudrate, timeout=0.05)
-                    time.sleep(1.6)  # Aguarda boot inicial caso o ESP32 resete na abertura
+                    ser = serial.Serial(porta, self.baudrate, timeout=0.04)
+                    time.sleep(1.2)  # Aguarda eventual reset da placa ao abrir a USB
+                    # Drena completamente qualquer lixo acumulado no FIFO do conversor USB
+                    t_drain = time.monotonic() + 0.50
+                    while time.monotonic() < t_drain:
+                        chunk = ser.read(4096)
+                        if not chunk:
+                            break
                     ser.reset_input_buffer()
                     self._ser = ser
                     self.porta = porta
                     self.conectado = True
-                    self.enviar_linha("AUTO_HB:0")
+                    # Inicia sessão limpa no Estado 0 (destrava eventual Failsafe anterior)
+                    self._ultimo_init_s = time.monotonic()
+                    self.enviar_linha("SESSION_INIT")
                     if self.on_msg_cb:
                         self.on_msg_cb({"event": "USB_ON", "porta": porta}, connected=True)
                 except Exception:
@@ -114,8 +123,9 @@ class ESP32DesktopBridge:
                 dados = json.loads(linha)
                 t_chegada = time.perf_counter()
 
-                if dados.get("hb_mode") == "AUTO_INTERNO":
-                    self.enviar_linha("AUTO_HB:0")
+                if dados.get("hb_mode") == "AUTO_INTERNO" and (time.monotonic() - self._ultimo_init_s > 1.0):
+                    self._ultimo_init_s = time.monotonic()
+                    self.enviar_linha("SESSION_INIT")
 
                 tipo = dados.get("tipo", "")
                 seq_echo = dados.get("seq_echo")
@@ -133,7 +143,7 @@ class ESP32DesktopBridge:
 
                 if self.on_msg_cb:
                     self.on_msg_cb(dados)
-            except (OSError, serial.SerialException):
+            except (OSError, AttributeError, serial.SerialException):
                 self._fechar()
                 time.sleep(1.0)
             except json.JSONDecodeError:
@@ -197,6 +207,7 @@ class DesktopControleEstado:
         self.bateria_v = 15.20
         self.corrente_a = 1.8
         self.pwm_us = [1500, 1500, 1500]
+        self.leds: Dict[str, int] = {"W": 0, "A": 0, "S": 0, "D": 0, "Q": 0, "E": 0, "verde": 1, "vermelho": 0}
         self.botao = "PARAR"
         self.output_acao = "PAIRANDO (NEUTRO 1500us)"
         self.esp_proc_us = 0
@@ -217,7 +228,13 @@ class DesktopControleEstado:
     def _on_usb_msg(self, dados: Dict[str, Any], connected: bool = False, disconnected: bool = False) -> None:
         with self.lock:
             if connected:
-                self._log("ESP32_OK", f"ESP32 detectado e conectado em {dados.get('porta')}!")
+                self.seq_atual = 1
+                self.maior_seq = 0
+                self.falha_ativa = "NONE"
+                self.auth_revoked = False
+                self.estado = 0
+                self.estado_nome = "OCC_MACAE_NOMINAL"
+                self._log("ESP32_OK", f"ESP32 detectado e conectado em {dados.get('porta')} (Estado 0 pronto)!")
             elif disconnected:
                 self._log("ESP32_OFF", "ESP32 desconectado da USB.")
             elif "depth_m" in dados:
@@ -232,6 +249,8 @@ class DesktopControleEstado:
         self.bateria_v = float(d.get("bateria_v", self.bateria_v))
         self.corrente_a = float(d.get("corrente_a", self.corrente_a))
         self.pwm_us = list(d.get("pwm", self.pwm_us))
+        if isinstance(d.get("leds"), dict):
+            self.leds = {str(k): int(v) for k, v in d["leds"].items()}
         self.botao = str(d.get("botao", self.botao))
         self.output_acao = str(d.get("output_acao", self.output_acao))
         self.esp_proc_us = int(d.get("esp_proc_us", self.esp_proc_us))
@@ -300,6 +319,23 @@ class DesktopControleEstado:
             int(round(1500 + max(-100.0, min(100.0, s - y)) * 4.0)),
             int(round(1500 + max(-100.0, min(100.0, h)) * 4.0)),
         ]
+        pulso_lento = int((agora // 300) % 2 == 0)
+        pulso_rapido = int((agora // 120) % 2 == 0)
+        pulso_aguarda = int((agora // 400) % 2 == 0)
+        if self.estado == 0 and self.falha_ativa != "FAULT_VIDEO_FREEZE":
+            self.leds = {
+                "W": int(s > 1.0), "A": int(y < -1.0), "S": int(s < -1.0),
+                "D": int(y > 1.0), "Q": int(h < -1.0), "E": int(h > 1.0),
+                "verde": 1, "vermelho": 0,
+            }
+        elif self.estado == 1 or (self.estado == 0 and self.falha_ativa == "FAULT_VIDEO_FREEZE"):
+            self.leds = {"W": 0, "A": 0, "S": 0, "D": 0, "Q": 0, "E": 0, "verde": pulso_lento, "vermelho": pulso_lento}
+        elif self.estado == 2:
+            self.leds = {"W": 0, "A": 0, "S": int(not self.recuo_concluido), "D": 0, "Q": 0, "E": 0, "verde": 0, "vermelho": pulso_rapido}
+        elif self.estado == 3:
+            self.leds = {"W": 0, "A": 0, "S": 0, "D": 0, "Q": 0, "E": 0, "verde": 0, "vermelho": 1}
+        else:
+            self.leds = {"W": 0, "A": 0, "S": 0, "D": 0, "Q": 0, "E": 0, "verde": pulso_aguarda, "vermelho": 1}
 
     def aplicar_acao(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         acao = str(payload.get("action", "")).upper()
@@ -400,8 +436,11 @@ class DesktopControleEstado:
                             "rtt_usb_ms": rtt_usb,
                             "esp_proc_us": ack.get("esp_proc_us", 0),
                             "botao": ack.get("botao", botao),
+                            "estado": ack.get("estado", self.estado),
+                            "auth_revoked": ack.get("auth_revoked", self.auth_revoked),
                             "output_acao": ack.get("output_acao", ""),
                             "pwm_us": ack.get("pwm", self.pwm_us),
+                            "leds": ack.get("leds", self.leds),
                             "corrente_a": ack.get("corrente_a", self.corrente_a),
                         }
 
@@ -419,6 +458,7 @@ class DesktopControleEstado:
                     "botao": botao,
                     "output_acao": self.output_acao,
                     "pwm_us": self.pwm_us,
+                    "leds": self.leds,
                     "corrente_a": self.corrente_a,
                 }
 
@@ -477,6 +517,7 @@ class DesktopControleEstado:
                 "bateria_v": self.bateria_v,
                 "corrente_a": self.corrente_a,
                 "pwm_us": self.pwm_us,
+                "leds": self.leds,
                 "eventos": list(self.eventos)[:10],
                 "raw_json": list(self.bridge.raw_logs)[:10],
             }

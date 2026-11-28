@@ -257,8 +257,12 @@ void enviarTelemetriaJson(const char* tipoMsg, long seqEcho, unsigned long espPr
 // =============================================================================
 // BLOCO 5 — MÁQUINA DE ESTADOS DE PROTEÇÃO (5 ESTÁGIOS DA TABELA 5)
 // =============================================================================
+unsigned long deltaMsSeguro(unsigned long agoraMs, unsigned long refMs) {
+  return (agoraMs >= refMs) ? (agoraMs - refMs) : 0UL;
+}
+
 void atualizarMaquinaEstados(unsigned long agoraMs) {
-  unsigned long semSinalMs = agoraMs - ultimoSinalValidoMs;
+  unsigned long semSinalMs = deltaMsSeguro(agoraMs, ultimoSinalValidoMs);
   bool canalDegradado = corteUmbilicalSimulado ||
                         (semSinalMs >= TIMEOUT_DEGRADACAO_MS) ||
                         (rttWanInformadoMs > SLA_RTT_MAX_MS) ||
@@ -593,13 +597,14 @@ void setup() {
 }
 
 void loop() {
-  unsigned long agoraMs = millis();
-
   // 1. Lê instantaneamente qualquer comando que chegou da Raspberry Pi / Monitor Serial
   lerPortaSerialNaoBloqueante();
 
+  // Lê millis() DEPOIS da Serial para evitar underflow unsigned (agoraMs < ultimoSinalValidoMs)
+  unsigned long agoraMs = millis();
+
   // 2. Se estiver em teste isolado sem Raspberry Pi, mantém heartbeat automático sem inflar SEQ externo
-  if (autoHeartbeatInterno && !corteUmbilicalSimulado && (agoraMs - ultimoSinalValidoMs >= 100)) {
+  if (autoHeartbeatInterno && !corteUmbilicalSimulado && (deltaMsSeguro(agoraMs, ultimoSinalValidoMs) >= 100)) {
     ultimoSinalValidoMs = agoraMs;
     if (inicioLinkEstavelMs == 0) inicioLinkEstavelMs = agoraMs;
   }

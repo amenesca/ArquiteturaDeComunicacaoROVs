@@ -23,7 +23,7 @@ flowchart LR
 
     subgraph ESP["ESP32 Fisico (/dev/ttyUSB0 - esp32_rov_desktop.ino)"]
         RX["Parser Serial Nao-Bloqueante + Filtro SEQ"]
-        FSM["Maquina de Estados (Estados 0 a 4)\nWatchdog 1,50 s + LED GPIO 2"]
+        FSM["Maquina de Estados (Estados 0 a 4)\nWatchdog 1,50 s + 8 LEDs Protoboard"]
         SIM["Simulador Virtual\nPWMs (1100-1900 us) + Sensores Ficticios"]
     end
 
@@ -56,7 +56,7 @@ sequenceDiagram
     UI->>Py: POST /api/action {action: SEND_CMD, botao: CIMA, surge: 45}
     Note over Py: Incrementa seq e marca t0 USB (perf_counter)
     Py->>ESP: CMD:SEQ=N,BTN=CIMA,S=45.0,W=0.0,H=0.0,Y=0.0,RTT=5,VID=40
-    Note over ESP: Valida SEQ anti-replay, calcula PWM=[1680,1680,1500],<br/>atualiza pitch/corrente/bateria e acende LED (GPIO 2)
+    Note over ESP: Valida SEQ anti-replay, calcula PWM=[1680,1680,1500],<br/>atualiza sensores e acende LED W (D22) + LED Verde (D2)
     ESP-->>Py: {"tipo":"CMD_ACK","seq_echo":N,"esp_proc_us":403,"output_acao":"AVANCANDO..."}
     Note over Py: Calcula rtt_usb_ms (t_chegada - t0)
     Py-->>UI: JSON {origem: ESP32_USB_REAL, rtt_usb_ms, esp_proc_us, output_acao, pwm_us}
@@ -78,6 +78,7 @@ sequenceDiagram
 - **Comunicação com o Python:** faz *polling* em `GET /api/state` a cada `100 ms` e envia ações via `POST /api/action`.
 - **Medição de Latência:** mede o **Tempo Total de Ida e Volta** no navegador (`rttTotalMs`) e exibe também o trecho isolado da USB (`rtt_usb_ms`) e o processamento interno dentro do chip (`esp_proc_us`, medido com `micros()` no ESP32).
 - **Atalhos de Teclado:** `W`/`↑` (`CIMA`), `S`/`↓` (`BAIXO`), `A`/`←` (`ESQUERDA`), `D`/`→` (`DIREITA`), `Q` (`SUBIR`), `E` (`DESCER`) e `Espaço` (`PARAR`).
+- **Espelho dos 8 LEDs da Protoboard:** exibe na tela o estado em tempo real dos LEDs `W, A, S, D, Q, E, Verde` e `Vermelho` com seus respectivos pinos.
 - **Observação sobre o Firefox:** quando conectada via **Ponte Python USB (porta `8090`)**, a página oculta o botão de *WebSerial* porque o Python já está conectado ao `/dev/ttyUSB0` pelo sistema operacional (funcionando normalmente no Firefox e em qualquer navegador).
 
 ### 3.2 Ponte Python ([ponte_usb_desktop.py](ponte_usb_desktop.py))
@@ -89,17 +90,41 @@ sequenceDiagram
 - **Protocolo Serial (terminado em `\n`):**
   - Da ponte Python: `CMD:SEQ=...,BTN=...,S=...,W=...,H=...,Y=...,RTT=...,VID=...`, `HB:SEQ=...,RTT=...,VID=...`, `AUTO_HB:0` / `AUTO_HB:1`, `FAULT_CMD_ONLY`, `FAULT_VIDEO_FREEZE`, `FAULT_UMBILICAL_CUT`, `LINK_OK`, `CONFIRM_RESUME`, `INJECT_OLD_SEQ:<seq>`.
   - Direto pelo Monitor Serial (`115200 bps`, `Newline`): `CIMA`/`W`, `BAIXO`/`S`, `ESQ`/`A`, `DIR`/`D`, `SUBIR`, `DESCER`, `PARAR`/`PING`, `DROP`, `VIDEO_OK`, `RETOMAR`.
-- **Saída JSON enviada ao PC:** inclui `tipo` (`BOOT_OK`, `CMD_ACK`, `HB_ACK`, `TELEMETRIA`, `SEQ_DROP`, `RETOMADA_OK`), `seq_echo`, `esp_proc_us`, `botao`, `output_acao`, `estado` (`0` a `4`), `pwm` (`[esq, dir, vert]`) e os sensores fictícios (`depth_m`, `heading_deg`, `pitch_deg`, `temp_agua_c`, `bateria_v`, `corrente_a`).
-- **Máquina de Estados e LED azul (`GPIO 2`):**
-  - `0 (OCC_MACAE_NOMINAL)`: LED aceso em movimento / apagado em neutro (`1500 us`).
-  - `1 (DEGRADACAO_HOVER)`: após `0,50 s` sem sinal, `RTT > 250 ms` ou vídeo congelado — bloqueia avanço, LED pisca a cada `300 ms`.
-  - `2 (FAILSAFE_ROTA8_RECUO)`: após `1,50 s` sem sinal — revoga autoridade remota (`auth_revoked = true`), recua `-35%` por `4,50 s` e trava em *hover*; LED pisca rápido (`100 ms`).
-  - `3 (ESP32_AUTONOMO_LOCAL)`: após `15,0 s` sem sinal ou em `FAULT_UMBILICAL_CUT` — controle local neutro; LED pisca muito rápido (`80 ms`).
-  - `4 (AGUARDANDO_CONFIRMACAO)`: após o sinal voltar estável por `3,00 s`, permanece travado até receber `CONFIRM_RESUME`.
+- **Saída JSON enviada ao PC:** inclui `tipo` (`BOOT_OK`, `CMD_ACK`, `HB_ACK`, `TELEMETRIA`, `SEQ_DROP`, `RETOMADA_OK`), `seq_echo`, `esp_proc_us`, `botao`, `output_acao`, `estado` (`0` a `4`), `pwm` (`[esq, dir, vert]`), o objeto `leds` (`{"W":...,"A":...,"S":...,"D":...,"Q":...,"E":...,"verde":...,"vermelho":...}`) e os sensores fictícios (`depth_m`, `heading_deg`, `pitch_deg`, `temp_agua_c`, `bateria_v`, `corrente_a`).
+- **Teste de Boot (`testarSequenciaBootLeds()`):** ao ligar ou resetar o ESP32, pisca os 8 LEDs em sequência rápida (`60 ms` cada) para confirmar que toda a protoboard está conectada corretamente.
+- **Máquina de Estados e LEDs da Protoboard:**
+  - **6 LEDs Direcionais:** `D22 (W)`, `D18 (A)`, `D19 (S)`, `D21 (D)`, `D5 (Q)` e `D4 (E)`. No **Estado 2 (Failsafe Rota 8)**, o LED **`S` (`D19`) acende sozinho por `4,50 s`** mostrando visualmente o recuo seguro automático.
+  - **Semáforo Verde (`D2`) e Vermelho (`D23`):**
+    - `Estado 0 (OCC_MACAE_NOMINAL)`: **Verde FIXO** + Vermelho apagado (link OK, aceita `W/A/S/D/Q/E`).
+    - `Estado 1 (DEGRADACAO_HOVER)`: **Verde e Vermelho piscam lento (`300 ms`) juntos** (alerta de vídeo congelado/latência; avanço bloqueado).
+    - `Estado 2 (FAILSAFE_ROTA8_RECUO)`: Verde apagado + **Vermelho pisca rápido (`120 ms`)** + `S` aceso `4,50 s` (autoridade revogada após `1,50 s`).
+    - `Estado 3 (ESP32_AUTONOMO_LOCAL)`: Verde apagado + **Vermelho FIXO** (cabo cortado ou blackout $\ge 15\text{ s}$).
+    - `Estado 4 (AGUARDANDO_CONFIRMACAO)`: **Verde pisca (`400 ms`) + Vermelho FIXO** (link voltou, mas travado aguardando clique em **Confirmar Retomada**).
 
 ---
 
-## 4. Arquivos desta Pasta
+## 4. Esquema de Ligação na Protoboard (Aviso Crítico sobre `RX0` e `TX0`)
+
+> **⚠️ Por que `RX0` (GPIO 3) e `TX0` (GPIO 1) NÃO podem ser usados com USB ativa?**
+> Na placa ESP32 DevKit, os pinos `RX0` e `TX0` estão conectados fisicamente ao chip conversor USB-Serial (`CP2102`/`CH340`) usado por `115200 bps` para conversar com este PC. Configurar `RX0` e `TX0` como saídas GPIO cortaria a comunicação com o computador.
+> **Ajuste de 2 jumpers (mesma lateral da placa, logo abaixo do `D5`):** mude apenas a letra **`E`** de `RX0` $\rightarrow$ **`D4`** e o **LED Verde** de `TX0` $\rightarrow$ **`D2`**.
+
+| Pino no ESP32 | Função / Tecla | Observação |
+| :--- | :--- | :--- |
+| **`D22`** | LED **`W`** (Cima / Frente) | Mantém seu esquema original |
+| **`D18`** | LED **`A`** (Esquerda / Yaw -) | Mantém seu esquema original |
+| **`D19`** | LED **`S`** (Baixo / Ré + Failsafe) | Mantém seu esquema original |
+| **`D21`** | LED **`D`** (Direita / Yaw +) | Mantém seu esquema original |
+| **`D5`**  | LED **`Q`** (Subir / Heave -) | Mantém seu esquema original |
+| **`D4`** *(era `RX0`)* | LED **`E`** (Descer / Heave +) | **Mover jumper de `RX0` para `D4`** |
+| **`D2`** *(era `TX0`)* | **Indicador LED Verde** (Saúde / Link) | **Mover jumper de `TX0` para `D2`** (espelha LED onboard) |
+| **`D23`** | **Indicador LED Vermelho** (Alarme / Trava) | Mantém seu esquema original |
+
+*(Ligação elétrica recomendada na protoboard: `Pino ESP32 -> Resistor 220 Ω a 330 Ω -> Ânodo (+) do LED -> Cátodo (-) do LED -> GND comum do ESP32`.)*
+
+---
+
+## 5. Arquivos desta Pasta
 
 | Arquivo | Função |
 | :--- | :--- |
@@ -112,7 +137,7 @@ sequenceDiagram
 
 ---
 
-## 5. Como Rodar e Dicas Práticas
+## 6. Como Rodar e Dicas Práticas
 
 ### Passo 1 — Permissão USB no Ubuntu (somente na primeira vez)
 ```bash

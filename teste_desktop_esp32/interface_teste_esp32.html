@@ -99,6 +99,22 @@
       border-radius: 6px; padding: 8px; font-family: monospace; font-size: 0.72rem; color: #7dd3fc;
     }
     .console-line { padding: 2px 0; border-bottom: 1px solid rgba(255,255,255,0.05); word-break: break-all; }
+
+    .leds-board {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+      background: #071323; border: 1px solid var(--border); border-radius: 8px; padding: 8px;
+    }
+    .led-pill {
+      display: flex; align-items: center; gap: 6px; padding: 5px 7px;
+      background: #0d1d33; border: 1px solid #1e3554; border-radius: 6px; font-size: 0.71rem;
+    }
+    .led-dot {
+      width: 11px; height: 11px; border-radius: 50%; background: #1e293b; border: 1px solid #475569; flex-shrink: 0;
+    }
+    .led-dot.on-blue { background: #38bdf8; box-shadow: 0 0 8px #00d4ff; border-color: #bae6fd; }
+    .led-dot.on-amber { background: #fbbf24; box-shadow: 0 0 8px #f59e0b; border-color: #fde68a; }
+    .led-dot.on-green { background: #10b981; box-shadow: 0 0 10px #34d399; border-color: #a7f3d0; }
+    .led-dot.on-red { background: #ef4444; box-shadow: 0 0 10px #f87171; border-color: #fecaca; }
   </style>
 </head>
 <body>
@@ -126,14 +142,14 @@
     </div>
 
     <div class="dpad">
-      <button class="btn-dir" onclick="enviarBotao('SUBIR', 0, 0, -35, 0, this)">🔼 Subir (Q)</button>
-      <button class="btn-dir" onclick="enviarBotao('CIMA', 45, 0, 0, 0, this)">⬆️ Cima (W)</button>
-      <button class="btn-dir" onclick="enviarBotao('DESCER', 0, 0, 35, 0, this)">🔽 Descer (E)</button>
-      <button class="btn-dir" onclick="enviarBotao('ESQUERDA', 0, 0, 0, -30, this)">⬅️ Esq (A)</button>
-      <button class="btn-dir btn-stop" onclick="enviarBotao('PARAR', 0, 0, 0, 0, this)">⏹️ Parar (Espaço)</button>
-      <button class="btn-dir" onclick="enviarBotao('DIREITA', 0, 0, 0, 30, this)">➡️ Dir (D)</button>
+      <button id="btnKeyQ" class="btn-dir" onclick="enviarBotao('SUBIR', 0, 0, -35, 0, this)">🔼 Subir (Q)</button>
+      <button id="btnKeyW" class="btn-dir" onclick="enviarBotao('CIMA', 45, 0, 0, 0, this)">⬆️ Cima (W)</button>
+      <button id="btnKeyE" class="btn-dir" onclick="enviarBotao('DESCER', 0, 0, 35, 0, this)">🔽 Descer (E)</button>
+      <button id="btnKeyA" class="btn-dir" onclick="enviarBotao('ESQUERDA', 0, 0, 0, -30, this)">⬅️ Esq (A)</button>
+      <button id="btnKeyStop" class="btn-dir btn-stop" onclick="enviarBotao('PARAR', 0, 0, 0, 0, this)">⏹️ Parar (Espaço)</button>
+      <button id="btnKeyD" class="btn-dir" onclick="enviarBotao('DIREITA', 0, 0, 0, 30, this)">➡️ Dir (D)</button>
       <div></div>
-      <button class="btn-dir" onclick="enviarBotao('BAIXO', -35, 0, 0, 0, this)">⬇️ Baixo (S)</button>
+      <button id="btnKeyS" class="btn-dir" onclick="enviarBotao('BAIXO', -35, 0, 0, 0, this)">⬇️ Baixo (S)</button>
       <div></div>
     </div>
 
@@ -229,6 +245,21 @@
       <div class="pwm-row"><span>Propulsor Direito (Boreste):</span><strong id="pwm2">1500 µs</strong></div>
       <div class="pwm-row"><span>Propulsor Vertical (Heave):</span><strong id="pwm3">1500 µs</strong></div>
     </div>
+
+    <div class="ptitle">
+      <span>Espelho dos 8 LEDs da Protoboard</span>
+      <span style="font-size:0.68rem; color:#fbbf24;">D4=E · D2=Verde (livres de RX0/TX0)</span>
+    </div>
+    <div class="leds-board">
+      <div class="led-pill"><span id="dotW" class="led-dot"></span><span><b>W</b> (D22)</span></div>
+      <div class="led-pill"><span id="dotA" class="led-dot"></span><span><b>A</b> (D18)</span></div>
+      <div class="led-pill"><span id="dotS" class="led-dot"></span><span><b>S</b> (D19)</span></div>
+      <div class="led-pill"><span id="dotD" class="led-dot"></span><span><b>D</b> (D21)</span></div>
+      <div class="led-pill"><span id="dotQ" class="led-dot"></span><span><b>Q</b> (D5)</span></div>
+      <div class="led-pill"><span id="dotE" class="led-dot"></span><span><b>E</b> (D4)</span></div>
+      <div class="led-pill"><span id="dotVerde" class="led-dot"></span><span><b>Verde</b> (D2)</span></div>
+      <div class="led-pill"><span id="dotVermelho" class="led-dot"></span><span><b>Verm.</b> (D23)</span></div>
+    </div>
   </div>
 
   <!-- COLUNA 3: JSON CRU QUE O ESP32 ESTÁ CUSPINDO NA USB + LOGS -->
@@ -307,7 +338,7 @@
                 falha_ativa: webSerialFalhaAtual, seq_atual: d.seq_echo, seq_drop: d.seq_drop,
                 depth_m: d.depth_m, sp_depth_m: d.sp_depth_m, heading_deg: d.heading_deg,
                 pitch_deg: d.pitch_deg, temp_agua_c: d.temp_agua_c, bateria_v: d.bateria_v,
-                corrente_a: d.corrente_a, pwm_us: d.pwm, output_acao: d.output_acao,
+                corrente_a: d.corrente_a, pwm_us: d.pwm, leds: d.leds || null, output_acao: d.output_acao,
                 raw_json: webSerialRawLogs, eventos: []
               };
               if (d.seq_echo && webSerialPend[d.seq_echo]) {
@@ -326,13 +357,17 @@
   async function apiPost(payload) {
     const t0 = performance.now();
     if (httpAtivo) {
-      const r = await fetch(`${API_BASE}/api/action`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
-      });
-      const data = await r.json();
-      return { data, rttTotalMs: +(performance.now() - t0).toFixed(2) };
+      try {
+        const r = await fetch(`${API_BASE}/api/action`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const data = await r.json();
+        return { data, rttTotalMs: +(performance.now() - t0).toFixed(2) };
+      } catch (_) {
+        httpAtivo = false;
+      }
     }
     if (webSerialWriter && payload.action === "SEND_CMD") {
       webSerialSeq++;
@@ -378,24 +413,54 @@
     const tag = document.getElementById("origemTag");
     tag.textContent = (data.origem === "ESP32_USB_REAL" || data.origem === "ESP32_WEBSERIAL_DIRETO")
       ? "✅ MEDIDO COM ESP32 FÍSICO"
-      : (data.origem === "BLOQUEADO" ? "🚨 BLOQUEADO POR FALHA" : "🖥️ EMULADOR SEM ESP32");
-    document.getElementById("outBox").textContent = `Output ESP32: ${data.output_acao || "--"}`;
+      : (data.origem === "SEM_PONTE_ATIVA" ? "❌ SERVIDOR PYTHON PARADO" : (data.origem === "BLOQUEADO" ? "🚨 BLOQUEADO POR FALHA" : "🖥️ EMULADOR SEM ESP32"));
+
+    const outBox = document.getElementById("outBox");
+    if (data.origem === "SEM_PONTE_ATIVA") {
+      outBox.style.borderLeftColor = "#ef4444";
+      outBox.style.color = "#fecaca";
+      outBox.textContent = "❌ Ponte Python desligada! Rode: bash teste_desktop_esp32/03_iniciar_teste_desktop.sh";
+    } else if (data.auth_revoked || (typeof data.estado === "number" && data.estado !== 0)) {
+      outBox.style.borderLeftColor = "#f59e0b";
+      outBox.style.color = "#fde68a";
+      outBox.textContent = `⚠️ TRAVADO EM ESTADO ${data.estado} (${data.output_acao}) — Clique em '✅ Link Normal' e depois '🔓 Confirmar Retomada' à esquerda!`;
+    } else {
+      outBox.style.borderLeftColor = "#10b981";
+      outBox.style.color = "#a7f3d0";
+      outBox.textContent = `Output ESP32: ${data.output_acao || "--"}`;
+    }
+
+    if (data.leds) {
+      atualizarEspelhoLeds(data.leds);
+    }
+  }
+
+  function atualizarEspelhoLeds(leds) {
+    document.getElementById("dotW").className = "led-dot" + (leds.W ? " on-blue" : "");
+    document.getElementById("dotA").className = "led-dot" + (leds.A ? " on-blue" : "");
+    document.getElementById("dotS").className = "led-dot" + (leds.S ? " on-amber" : "");
+    document.getElementById("dotD").className = "led-dot" + (leds.D ? " on-blue" : "");
+    document.getElementById("dotQ").className = "led-dot" + (leds.Q ? " on-blue" : "");
+    document.getElementById("dotE").className = "led-dot" + (leds.E ? " on-blue" : "");
+    document.getElementById("dotVerde").className = "led-dot" + (leds.verde ? " on-green" : "");
+    document.getElementById("dotVermelho").className = "led-dot" + (leds.vermelho ? " on-red" : "");
   }
 
   function setFalha(fault) { apiPost({ action: "SET_FAULT", fault }); }
   function confirmarRetomada() { apiPost({ action: "CONFIRM_RESUME" }); }
   function injetarSeqAntigo() { apiPost({ action: "INJECT_OLD_SEQ" }); }
 
-  document.addEventListener("keydown", (ev) => {
-    if (ev.repeat) return;
+  window.addEventListener("keydown", (ev) => {
+    if (ev.repeat || ["INPUT", "SELECT", "TEXTAREA"].includes((ev.target && ev.target.tagName) || "")) return;
+    if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
     const k = ev.key.toLowerCase();
-    if (k === "w" || ev.key === "ArrowUp")    { ev.preventDefault(); enviarBotao("CIMA", 45, 0, 0, 0, null); }
-    else if (k === "s" || ev.key === "ArrowDown")  { ev.preventDefault(); enviarBotao("BAIXO", -35, 0, 0, 0, null); }
-    else if (k === "a" || ev.key === "ArrowLeft")  { ev.preventDefault(); enviarBotao("ESQUERDA", 0, 0, 0, -30, null); }
-    else if (k === "d" || ev.key === "ArrowRight") { ev.preventDefault(); enviarBotao("DIREITA", 0, 0, 0, 30, null); }
-    else if (k === "q") { enviarBotao("SUBIR", 0, 0, -35, 0, null); }
-    else if (k === "e") { enviarBotao("DESCER", 0, 0, 35, 0, null); }
-    else if (k === " ") { ev.preventDefault(); enviarBotao("PARAR", 0, 0, 0, 0, null); }
+    if (k === "w" || ev.key === "ArrowUp")         { ev.preventDefault(); enviarBotao("CIMA", 45, 0, 0, 0, document.getElementById("btnKeyW")); }
+    else if (k === "s" || ev.key === "ArrowDown")  { ev.preventDefault(); enviarBotao("BAIXO", -35, 0, 0, 0, document.getElementById("btnKeyS")); }
+    else if (k === "a" || ev.key === "ArrowLeft")  { ev.preventDefault(); enviarBotao("ESQUERDA", 0, 0, 0, -30, document.getElementById("btnKeyA")); }
+    else if (k === "d" || ev.key === "ArrowRight") { ev.preventDefault(); enviarBotao("DIREITA", 0, 0, 0, 30, document.getElementById("btnKeyD")); }
+    else if (k === "q")                            { ev.preventDefault(); enviarBotao("SUBIR", 0, 0, -35, 0, document.getElementById("btnKeyQ")); }
+    else if (k === "e")                            { ev.preventDefault(); enviarBotao("DESCER", 0, 0, 35, 0, document.getElementById("btnKeyE")); }
+    else if (k === " ")                            { ev.preventDefault(); enviarBotao("PARAR", 0, 0, 0, 0, document.getElementById("btnKeyStop")); }
   });
 
   function renderizar(st) {
@@ -441,6 +506,10 @@
       document.getElementById("pwm3").textContent = `${st.pwm_us[2]} µs`;
     }
 
+    if (st.leds) {
+      atualizarEspelhoLeds(st.leds);
+    }
+
     const rawBox = document.getElementById("rawJsonBox");
     if (st.raw_json && st.raw_json.length > 0) {
       rawBox.innerHTML = st.raw_json.map(l => `<div class="console-line">${l}</div>`).join("");
@@ -469,6 +538,12 @@
       renderizar(webSerialEstado);
     } else {
       document.getElementById("modoConnTag").textContent = "Offline — Rode ./03_iniciar_teste_desktop.sh";
+      const usb = document.getElementById("usbBadge");
+      usb.className = "badge b-err";
+      usb.textContent = "⚠️ PONTE PYTHON DESLIGADA";
+      const fsm = document.getElementById("fsmBadge");
+      fsm.className = "badge b-warn";
+      fsm.textContent = "RODE 03_iniciar_teste_desktop.sh";
     }
   }, 100);
 </script>
