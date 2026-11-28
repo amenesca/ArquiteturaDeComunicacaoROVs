@@ -1,0 +1,415 @@
+\documentclass[11pt,a4paper]{article}
+
+% =============================================================================
+% PACOTES PADRÃO (100% VERIFICADOS NO SISTEMA)
+% =============================================================================
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.2cm, headheight=15pt]{geometry}
+\usepackage{xcolor}
+\usepackage{amsmath, amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage{fancyhdr}
+\usepackage{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric, fit, backgrounds, calc}
+\usepackage{hyperref}
+
+% Tradução limpa dos rótulos estruturais para Português
+\renewcommand{\contentsname}{Sumário Executivo e Técnico}
+\renewcommand{\tablename}{Tabela}
+\renewcommand{\figurename}{Figura}
+\renewcommand{\refname}{Referências Técnicas}
+
+% Paleta de cores institucional (Oceano / Engenharia Submarina)
+\definecolor{navyblue}{HTML}{0B2545}
+\definecolor{oceanblue}{HTML}{134074}
+\definecolor{cyanaccent}{HTML}{0077B6}
+\definecolor{emerald}{HTML}{059669}
+\definecolor{amberwarn}{HTML}{D97706}
+\definecolor{crimson}{HTML}{DC2626}
+\definecolor{softbg}{HTML}{F4F8FB}
+\definecolor{borderblue}{HTML}{BEE3F8}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=oceanblue,
+    urlcolor=cyanaccent,
+    pdftitle={Documentacao Completa e Guia de Pitch - Arquitetura SD-WAN e Contingencia para ROVs},
+    pdfauthor={HackIES 2026 - Desafio 1 (BRS Robotica Submarina)}
+}
+
+% Cabeçalho e Rodapé
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textbf{\textcolor{navyblue}{HackIES 2026 $\cdot$ Desafio 1 (D01)}} — SD-WAN \& Contingência ROV}
+\fancyhead[R]{\small\textcolor{oceanblue}{BRS Robótica Submarina}}
+\fancyfoot[L]{\small Protótipo Hardware-in-the-Loop (OCC $\leftrightarrow$ RPi 3 SD-WAN $\leftrightarrow$ Celular + ESP32)}
+\fancyfoot[R]{\small Página \thepage}
+\renewcommand{\headrulewidth}{0.5pt}
+\renewcommand{\footrulewidth}{0.4pt}
+
+% Caixas didáticas e de Pitch
+\newtcolorbox{pitchbox}[1]{
+    colback=softbg,
+    colframe=cyanaccent,
+    fonttitle=\bfseries,
+    coltitle=white,
+    colbacktitle=oceanblue,
+    title={#1},
+    arc=3pt,
+    boxrule=0.8pt,
+    left=8pt, right=8pt, top=6pt, bottom=6pt
+}
+
+\newtcolorbox{alertbox}[1]{
+    colback=red!4!white,
+    colframe=crimson,
+    fonttitle=\bfseries,
+    coltitle=white,
+    colbacktitle=crimson,
+    title={#1},
+    arc=3pt,
+    boxrule=0.8pt,
+    left=8pt, right=8pt, top=6pt, bottom=6pt
+}
+
+\setlength{\parskip}{0.45em}
+\setlength{\parindent}{0pt}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\begin{document}
+
+% =============================================================================
+% CAPA EXECUTIVA
+% =============================================================================
+\begin{titlepage}
+    \centering
+    \vspace*{1.0cm}
+    {\Large\bfseries\textcolor{cyanaccent}{HACKIES 2026 $\cdot$ DESAFIO 1 (D01) --- BRS ROBÓTICA SUBMARINA}\par}
+    \vspace{0.6cm}
+    \rule{\textwidth}{1.5pt}\\[0.5cm]
+    {\Huge\bfseries\textcolor{navyblue}{Arquitetura Híbrida SD-WAN com Segregação de Servidores e Plano de Contingência Autônomo para Teleoperação Remota de ROVs}\par}
+    \vspace{0.4cm}
+    {\large\textcolor{oceanblue}{Documentação Técnica Completa do Protótipo Físico \textit{Hardware-in-the-Loop}, Fundamentação de Engenharia, Guia da Interface HTML e Roteiro Estratégico de Pitch}\par}
+    \vspace{0.4cm}
+    \rule{\textwidth}{1.5pt}\\[1.2cm]
+
+    \begin{tcolorbox}[colback=softbg, colframe=navyblue, width=0.94\textwidth, arc=4pt, boxrule=1pt, title={\textbf{Três Pilares Tecnológicos Validados em Bancada Física Real}}]
+        \begin{enumerate}[leftmargin=1.4em, itemsep=0.4em]
+            \item \textbf{Orquestração SD-WAN Assimétrica Multi-Interface (\textit{Rota 4} \& \textit{Auto Failover}):} Utilização simultânea de duas interfaces físicas reais no gateway de borda (\texttt{wlan0} de baixa latência + \texttt{usb0} de alta vazão) para rotear comandos críticos ($\le 100\text{ ms}$) pelo enlace rápido e o fluxo pesado de vídeo pelo enlace secundário/satelital, com comutação automática sem perda de sessão.
+            \item \textbf{Servidores Dedicados por Plano de Tráfego (Porta \texttt{:8095} Controle vs.\ Porta \texttt{:8096} Vídeo):} Isolamento completo ao nível de transporte utilizando \texttt{HTTP/1.1 Keep-Alive}, \texttt{TCP\_NODELAY}, marcação de fila prioritária Wi-Fi QoS (\texttt{IPTOS\_LOWDELAY}) e sequenciamento atômico \texttt{SEQ}, reduzindo o \textit{overhead} HTTP de controle para $\mathbf{0,26\text{ ms}}$ e eliminando \textit{Head-of-Line Blocking}.
+            \item \textbf{Plano de Contingência Multicamadas e \textit{Failsafe} Local (Rota 8 em $< 5\text{ ms}$):} Máquina de proteção embarcada de 5 estados com \textit{watchdog} independente de vídeo ($650\text{ ms}$, impedindo pilotagem às cegas), manobra autônoma de recuo seguro em $1,50\text{ s}$ (afastamento submarino por $4,50\text{ s}$), filtro \textit{Anti-Replay} e retomada estritamente humana (\textit{Human-in-the-Loop}).
+        \end{enumerate}
+    \end{tcolorbox}
+
+    \vfill
+    \begin{tabular}{ll}
+        \textbf{Estação OCC (Terra):} & Desktop Ubuntu (\texttt{192.168.18.130} via Ethernet RJ45) \\
+        \textbf{Gateway SD-WAN (Navio RSV):} & Raspberry Pi 3 (\texttt{192.168.18.165} --- \texttt{wlan0} + \texttt{usb0}) \\
+        \textbf{Uplink de Câmera Submarina:} & Smartphone em Tethering USB (\texttt{IP Webcam} / \texttt{Larix SRT}) \\
+        \textbf{Controladora Embarcada ROV:} & Microcontrolador ESP32 (\texttt{115200 bps}) + Matriz de 8 LEDs \\
+    \end{tabular}
+    \vspace{0.8cm}
+
+    {\normalsize Novembro de 2026\par}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% =============================================================================
+% SEÇÃO 1: CONTEXTO DO PROBLEMA E ARQUITETURA FÍSICA DA BANCADA
+% =============================================================================
+\section{Contextualização do Problema Offshore e Arquitetura da Bancada}
+
+A operação remota de Veículos Operados Remotamente (\textit{Remotely Operated Vehicles} --- ROVs) a partir de um Centro de Controle em Terra (\textbf{OCC em Macaé--RJ}) permite reduzir drasticamente custos logísticos de embarque offshore (POB --- \textit{People on Board}) e ampliar a segurança humana. Contudo, transferir o piloto da embarcação de apoio (\textbf{Navio RSV} ou \textbf{FPSO}) para o continente introduz desafios severos de telecomunicações:
+
+\begin{itemize}[leftmargin=1.5em, itemsep=0.25em]
+    \item \textbf{Assimetria extrema de requisitos:} Comandos de propulsão e atitude possuem carga útil minúscula ($\approx 80\text{ bytes}$), mas exigem latência unidirecional $\le 100\text{ ms}$ e $\text{RTT}_{\text{WAN}} \le 250\text{ ms}$. Em contrapartida, o fluxo contínuo de vídeo das câmeras submarinas demanda elevada largura de banda ($3\text{ a }18\text{ Mbps}$), suportando latências visuais moderadas ($100\text{ a }200\text{ ms}$) desde que não haja congelamento não detectado.
+    \item \textbf{Instabilidade inerente aos enlaces marítimos:} Enlaces 4G/5G offshore a $20\text{ km}$ sofrem desvanecimento e sombreamento estrutural, enquanto enlaces satelitais de órbita baixa (\textbf{Starlink LEO}) apresentam excelente vazão, porém maior latência base ($\text{RTT} \approx 125\text{ ms}$) e \textit{jitter} durante trocas de satélite (\textit{handovers}).
+    \item \textbf{Risco físico catastrófico em falhas de rede:} Caso o enlace com Macaé caia enquanto o ROV avança próximo a uma árvore de natal molhada ou riser submarino, manter o último comando ativo causaria colisão imediata.
+\end{itemize}
+
+\subsection{Mapeamento Exato entre o Cenário Real Offshore e o Protótipo de Bancada}
+
+Para comprovar experimentalmente a viabilidade da solução além de simulações puramente teóricas, construímos uma bancada \textbf{\textit{Hardware-in-the-Loop} (HIL)} composta por 5 dispositivos físicos reais interconectados em rede IP e barramento serial, conforme detalhado na Tabela~\ref{tab:mapeamento}.
+
+\begin{table}[H]
+\centering
+\caption{Correspondência estrutural entre a operação offshore da BRS e a bancada física construída.}
+\label{tab:mapeamento}
+\small
+\begin{tabularx}{\textwidth}{@{}l l Y@{}}
+\toprule
+\textbf{Dispositivo na Bancada} & \textbf{Zona Real Offshore} & \textbf{Função de Engenharia Implementada} \\
+\midrule
+\textbf{Desktop Ubuntu} (\texttt{RJ45}) & Zona 1: OCC Macaé & Console do piloto remoto (\texttt{cockpit\_occ\_desktop.html}), envio de comandos \texttt{W/A/S/D/Q/E}, recepção de vídeo, medição óptica de latência e auditoria P50/P95. \\
+\addlinespace[3pt]
+\textbf{Roteador Local} (\texttt{.18.1}) & Rede de Transporte & Interconexão IP entre a estação costeira em terra (cabo Ethernet RJ45) e o rádio primário da embarcação. \\
+\addlinespace[3pt]
+\textbf{Raspberry Pi 3} (\texttt{.18.165}) & Zonas 3 e 4: Navio RSV & \textbf{Gateway SD-WAN + Computador de Borda}: gerencia as duas interfaces (\texttt{wlan0} e \texttt{usb0}), isola os servidores \texttt{:8095} e \texttt{:8096}, monitora CPU/temperatura e executa o \textit{watchdog} da \textbf{Rota 8}. \\
+\addlinespace[3pt]
+\textbf{Celular USB} (\texttt{usb0}) & Câmera + 2º Link WAN & Captura vídeo real ao vivo (\texttt{IP Webcam} MJPEG ou \texttt{Larix SRT}) injetado diretamente pela interface física \texttt{usb0} do Raspberry Pi. \\
+\addlinespace[3pt]
+\textbf{ESP32 + 8 LEDs} (\texttt{ttyUSB0}) & ROV + Umbilical & Controladora embarcada no veículo ($50\text{ Hz}$), simulação física de sensores/PWMs, filtro \textit{Anti-Replay} (\texttt{SEQ}) e atuação luminosa nos 8 LEDs da protoboard. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    node distance=1.1cm and 1.3cm,
+    box/.style={rectangle, rounded corners=4pt, draw=navyblue, thick, fill=softbg, align=center, font=\footnotesize, minimum height=1.2cm, inner sep=6pt},
+    srv/.style={rectangle, rounded corners=3pt, draw=cyanaccent, thick, fill=white, align=center, font=\scriptsize, inner sep=5pt},
+    rovbox/.style={rectangle, rounded corners=4pt, draw=emerald!80!black, very thick, fill=emerald!6!white, align=center, font=\footnotesize, inner sep=6pt},
+    arr/.style={-{Stealth[length=2.5mm]}, thick, draw=oceanblue},
+    arrvid/.style={-{Stealth[length=2.5mm]}, thick, draw=amberwarn!90!black, dashed}
+]
+    % Nós principais
+    \node[box, fill=blue!6!white] (occ) {\textbf{OCC Macaé (Terra)}\\Desktop Ubuntu \texttt{.18.130}\\Firefox Cockpit HTML};
+    \node[box, right=1.1cm of occ] (rot) {\textbf{Roteador IP}\\Switch RJ45 $\leftrightarrow$ Wi-Fi\\\texttt{192.168.18.1}};
+
+    % Subbloco Raspberry Pi 3
+    \node[srv, right=2.1cm of rot, yshift=0.90cm] (ctrl) {\textbf{Servidor Controle \texttt{:8095}}\\HTTP/1.1 Keep-Alive + \texttt{TCP\_NODELAY}\\QoS \texttt{IPTOS\_LOWDELAY} + \texttt{SEQ} Atômico};
+    \node[srv, right=2.1cm of rot, yshift=-0.90cm] (vid) {\textbf{Servidor Vídeo \texttt{:8096}}\\Stream MJPEG Isolado ($\sim 22\text{ FPS}$)\\\textit{Latest-Frame-Only} + Watchdog $650\text{ ms}$};
+
+    \begin{scope}[on background layer]
+        \node[draw=navyblue, very thick, rounded corners=6pt, fill=cyanaccent!7!white, fit=(ctrl) (vid), label={[font=\footnotesize\bfseries, text=navyblue]above:Gateway SD-WAN RPi 3 (\texttt{wlan0} Rota 1 + \texttt{usb0} Rota 2)}] (rpi) {};
+    \end{scope}
+
+    % Celular e ESP32
+    \node[box, fill=amberwarn!10!white, below=1.0cm of vid] (cel) {\textbf{Celular (Câmera + WAN 2)}\\Tethering USB (\texttt{usb0})\\IP Webcam \texttt{:8080} / SRT \texttt{:9000}};
+    \node[rovbox, right=1.3cm of rpi] (esp) {\textbf{ROV Submerso (ESP32)}\\Umbilical USB \texttt{115200 bps}\\FSM 5 Estados + \textbf{Rota 8 ($<5\text{ ms}$)}\\8 LEDs (W, A, S, D, Q, E, Vd, Vm)};
+
+    % Setas
+    \draw[arr, <->] (occ) -- node[above, font=\scriptsize]{RJ45} (rot);
+    \draw[arr, <->] (rot.east) -- ++(0.35,0) |- node[pos=0.78, above, font=\scriptsize]{\texttt{wlan0} Cmd $\downarrow$} (ctrl.west);
+    \draw[arrvid, <-] (rot.east) -- ++(0.35,0) |- node[pos=0.78, below, font=\scriptsize]{Vídeo $\uparrow$} (vid.west);
+    \draw[arrvid, ->] (cel.north) -- node[right, font=\scriptsize]{Cabo USB (\texttt{usb0})} (vid.south);
+    \draw[arr, <->] (rpi.east) -- node[above, font=\scriptsize]{Serial} node[below, font=\scriptsize]{$< 5\text{ ms}$} (esp.west);
+\end{tikzpicture}%
+}
+\caption{Topologia física implementada com dupla interface no Raspberry Pi 3 e segregação dos servidores de Controle (\texttt{:8095}) e Vídeo (\texttt{:8096}).}
+\label{fig:topologia}
+\end{figure}
+
+% =============================================================================
+% SEÇÃO 2: FOCO DO PITCH #1 — SD-WAN E ROTAS ASSIMÉTRICAS
+% =============================================================================
+\section{Pilar 1 do Pitch: Orquestração SD-WAN e Roteamento Assimétrico}
+
+\subsection{Fundamentação Matemática do Desacoplamento entre Comando e Vídeo}
+
+Pela equação clássica de dimensionamento de banda do projeto, aplicando o fator de cabeçalhos de protocolo ($O = 10\%$) e margem de rajada ($M = 25\%$, multiplicador combinado $1,375$):
+\begin{equation}
+    R_{\text{dim}} = \left(\sum_{j=1}^{k} R_j\right) \times (1 + O) \times (1 + M)
+\end{equation}
+No sentido de \textbf{descida ($\downarrow$ OCC $\rightarrow$ Navio)}, os comandos de pilotagem e sinalização somam apenas $R_{\text{base,down}} = 0,50\text{ Mbps}$ ($D_{\text{down}} = \mathbf{0,6875\text{ Mbps}}$). Já no sentido de \textbf{subida ($\uparrow$ Navio $\rightarrow$ OCC)}, o vídeo submarino somado ao sonar atinge de $3,60\text{ Mbps}$ até $\mathbf{18,20\text{ Mbps}}$ (mesmo com compressão H.265).
+
+Ao mesmo tempo, o atraso unidirecional fim a fim ao longo dos $N$ enlaces de comunicação obedece a:
+\begin{equation}
+    D_{\text{total}} = \sum_{i=1}^{N} \left(d_{\text{proc},i} + d_{\text{fila},i} + \frac{L}{R_i} + \frac{\text{dist}_i}{v_i}\right), \qquad \text{RTT}_{\text{WAN}} = D_{\text{ida }(\downarrow)} + D_{\text{volta }(\uparrow)}
+\end{equation}
+Quando vídeo e comandos compartilham um único enlace sem inteligência SD-WAN, os quadros grandes de vídeo ($L \approx 10\text{ a }30\text{ kB}$) elevam drasticamente o termo de fila $d_{\text{fila}}$ para os pacotes minúsculos de comando ($L \approx 80\text{ B}$).
+
+\subsection{As Quatro Políticas Operacionais do Nosso Motor SD-WAN}
+
+O Raspberry Pi 3 atua como um \textbf{roteador SD-WAN de borda} inspecionando simultaneamente suas duas interfaces físicas reais (\texttt{wlan0} e \texttt{usb0}/\texttt{enx*}) e oferecendo quatro modos selecionáveis em tempo real:
+
+\begin{table}[H]
+\centering
+\caption{Comparativo técnico das políticas de roteamento implementadas no Gateway SD-WAN.}
+\label{tab:rotas}
+\small
+\begin{tabularx}{\textwidth}{@{}l l l c Y@{}}
+\toprule
+\textbf{Política SD-WAN} & \textbf{Canal Comando ($\downarrow$)} & \textbf{Canal Vídeo ($\uparrow$)} & \textbf{RTT Alvo Cmd} & \textbf{Vantagem Estratégica} \\
+\midrule
+\textbf{Rota 1 (Costeira)} & \texttt{wlan0} (Fibra+4G) & \texttt{wlan0} (Fibra+4G) & $\approx 56\text{ ms}$ & Menor latência total próxima à costa/FPSO, porém compartilha a banda do 4G. \\
+\addlinespace[3pt]
+\textbf{Rota 2 (Satélite LEO)} & \texttt{usb0} (Perfil LEO) & \texttt{usb0} (Perfil LEO) & $\approx 124\text{ ms}$ & Cobertura global em alto-mar; maior latência e \textit{jitter} ($\pm 14\text{ ms}$) nos comandos. \\
+\addlinespace[3pt]
+\textbf{Rota 4 (Assimétrica)} & \textbf{\texttt{wlan0} Rápida} & \textbf{\texttt{usb0} Alta Banda} & $\mathbf{\approx 56\text{ ms}}$ & \textbf{Ideal:} comandos descem sem fila pelo 4G enquanto o vídeo sobe via USB/LEO! \\
+\addlinespace[3pt]
+\textbf{Auto SD-WAN} & Dinâmico (R4 $\rightarrow$ R2) & \texttt{usb0} Contínuo & $< 130\text{ ms}$ & \textbf{Hot Failover:} detecta degradação do 4G ($>250\text{ ms}$) e migra comandos p/ Rota 2 sem interromper a pilotagem! \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{pitchbox}{Argumento Matador para o Pitch — Por que a Rota 4 Assimétrica é Brilhante?}
+Não precisamos escolher entre ``ter baixa latência no 4G'' \textbf{ou} ``ter muita banda para vídeo no satélite''. O \textbf{SD-WAN Assimétrico (Rota 4)} usa os dois enlaces ao mesmo tempo, cada um fazendo aquilo em que é imbatível: o 4G costeiro entrega o comando do piloto em $\approx 28\text{ ms}$ sem fila, enquanto o canal secundário absorve $100\%$ do peso do vídeo submarino. E se o 4G degradar, o \textbf{Auto SD-WAN} chaveia instantaneamente os comandos para a Rota 2 mantendo o $\text{RTT} < 250\text{ ms}$ sem revogar a autoridade do piloto!
+\end{pitchbox}
+
+% =============================================================================
+% SEÇÃO 3: FOCO DO PITCH #2 — SERVIDORES DEDICADOS (:8095 vs :8096)
+% =============================================================================
+\section{Pilar 2 do Pitch: Servidores Dedicados para Comandos e Vídeo}
+
+Um dos aprendizados práticos mais valiosos obtidos durante os testes reais na bancada ocorreu quando comandos e vídeo inicialmente compartilhavam a mesma porta HTTP (\texttt{:8095}): o operador sentia atraso perceptível e precisava pressionar a mesma tecla mais de uma vez. A investigação profunda revelou \textbf{quatro fenômenos clássicos de redes de tempo real}, todos resolvidos pela nossa arquitetura de \textbf{Servidores Dedicados por Plano de Tráfego}:
+
+\subsection{Servidor Dedicado do Plano de Controle — Porta \texttt{:8095}}
+Dedicado exclusivamente aos comandos \texttt{W/A/S/D/Q/E} e à telemetria leve JSON:
+\begin{enumerate}[leftmargin=1.5em, itemsep=0.3em]
+    \item \textbf{Persistência \texttt{HTTP/1.1 Keep-Alive}:} Servidores Python convencionais operam em \texttt{HTTP/1.0}, fechando o socket TCP a cada requisição e exigindo um novo \textit{3-Way Handshake} no Wi-Fi ($50\text{ a }250\text{ ms}$, ou $1.000\text{ ms}$ se houver uma única colisão no ar). Ao implementar \texttt{HTTP/1.1 Keep-Alive}, o navegador mantém um único túnel TCP aquecido: em nosso benchmark de rajada com 20 comandos consecutivos, o custo HTTP caiu para $\mathbf{0,26\text{ ms}}$ \textbf{por comando}!
+    \item \textbf{Desativação do Algoritmo de Nagle (\texttt{TCP\_NODELAY}):} Impede que a pilha TCP do Linux segure pacotes pequenos de comando por $40\text{ a }200\text{ ms}$ aguardando mais dados.
+    \item \textbf{Marcação QoS no Rádio Wi-Fi (\texttt{IPTOS\_LOWDELAY = 0x10}):} Configura o byte \textit{Type of Service} no cabeçalho IPv4 da porta \texttt{:8095}, instruindo o padrão \textbf{Wi-Fi Multimedia (WMM / IEEE 802.11e)} do Raspberry Pi 3 a priorizar os pacotes de comando na frente dos quadros de vídeo diretamente no hardware de rádio!
+    \item \textbf{Sequenciamento \texttt{SEQ} Atômico (\texttt{\_tx\_seq\_lock}):} O número de sequência \texttt{SEQ} é alocado atomicamente no exato instante da escrita na porta serial USB (\textit{após} eventual latência de descida WAN), impedindo matematicamente que um pacote de \textit{heartbeat} (\texttt{HB:}) ultrapasse um comando (\texttt{CMD:}) e provoque descarte acidental pelo filtro \textit{Anti-Replay}.
+\end{enumerate}
+
+\subsection{Servidor Dedicado do Plano de Vídeo — Porta \texttt{:8096}}
+Dedicado exclusivamente ao fluxo contínuo de imagem (\texttt{/video\_feed}):
+\begin{enumerate}[leftmargin=1.5em, itemsep=0.3em]
+    \item \textbf{Eliminação de \textit{Head-of-Line Blocking} no Navegador:} Navegadores limitam o número de conexões por origem (\texttt{IP:Porta}). Ao segregar o fluxo \texttt{multipart/x-mixed-replace} na porta \texttt{:8096}, a transmissão contínua de JPEGs jamais bloqueia nem atrasa requisições \texttt{POST /api/action} na porta \texttt{:8095}.
+    \item \textbf{Entrega \textit{Latest-Frame-Only} (Zero Atraso Acumulativo):} Em vez de enfileirar quadros antigos quando o Wi-Fi oscila, o servidor entrega sempre o último quadro decodificado (\texttt{fila\_frames[-1]}), garantindo que o piloto enxergue sempre o presente.
+    \item \textbf{Controle de Cadência (\textit{Pacing} $\approx 22\text{ FPS}$):} Evita saturar o buffer de transmissão do Wi-Fi $2,4\text{ GHz}$ da Raspberry Pi 3 (\textit{bufferbloat}), mantendo fluidez visual excelente com folga de espectro para o controle.
+\end{enumerate}
+
+% =============================================================================
+% SEÇÃO 4: FOCO DO PITCH #3 — PLANO DE CONTINGÊNCIA E ROTA 8
+% =============================================================================
+\section{Pilar 3 do Pitch: Plano de Contingência em Camadas e Rota 8}
+
+A segurança operacional submarina exige que \textbf{nenhuma falha simples ou combinada deixe o ROV desgovernado}. Nossa arquitetura distribui a proteção entre a borda de superfície (Raspberry Pi 3) e o veículo submerso (ESP32) através de uma \textbf{Máquina de Estados Finitos (FSM) de 5 Estágios}, ilustrada na Figura~\ref{fig:fsm}.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    node distance=1.3cm and 1.8cm,
+    st/.style={rectangle, rounded corners=5pt, draw=navyblue, thick, align=center, font=\scriptsize, minimum width=3.5cm, minimum height=1.25cm, inner sep=5pt},
+    trans/.style={-{Stealth[length=2.3mm]}, thick, draw=oceanblue, font=\scriptsize}
+]
+    \node[st, fill=emerald!14!white, draw=emerald!80!black] (s0) {\textbf{ESTADO 0: OCC Nominal}\\LED Verde Fixo\\Comandos W/A/S/D/Q/E Ativos};
+    \node[st, fill=amberwarn!16!white, draw=amberwarn!90!black, right=3.2cm of s0] (s1) {\textbf{ESTADO 1: Degradação / Vídeo}\\LEDs Verde + Vermelho Piscam\\\textbf{Avanço (W) Bloqueado!}};
+    \node[st, fill=crimson!14!white, draw=crimson, below=2.0cm of s1] (s2) {\textbf{ESTADO 2: Failsafe ROTA 8}\\Vermelho Pisca + \textbf{LED S por 4,50 s}\\Recuo Autônomo ($-35\%$) $<5\text{ ms}$};
+    \node[st, fill=red!22!white, draw=red!80!black, below=1.4cm of s2] (s3) {\textbf{ESTADO 3: ESP32 Autônomo}\\LED Vermelho Fixo\\Pairagem Neutra Local ($1500\;\mu\text{s}$)};
+    \node[st, fill=purple!12!white, draw=purple!80!black, left=3.2cm of s2] (s4) {\textbf{ESTADO 4: Aguarda Operador}\\Vermelho Fixo + Verde Piscando\\Travado até Confirmação Humana};
+
+    \draw[trans] (s0.12) -- node[above]{Vídeo $>650\text{ ms}$ ou RTT $>250\text{ ms}$} (s1.168);
+    \draw[trans] (s1.192) -- node[below]{Normalizou ($<1,50\text{ s}$)} (s0.348);
+    \draw[trans] (s1.south) -- node[right]{Sem Cmd $\ge 1,50\text{ s}$} (s2.north);
+    \draw[trans] (s0.south east) -- node[sloped, above, pos=0.58]{Queda RJ45 $\ge 1,50\text{ s}$} (s2.north west);
+    \draw[trans] (s2.south) -- node[right]{Sem Serial $\ge 15\text{ s}$ / Corte Umbilical} (s3.north);
+    \draw[trans] (s2.west) -- node[above]{Link limpo $3,00\text{ s}$} (s4.east);
+    \draw[trans] (s3.west) -| node[pos=0.25, below]{Link limpo $3,00\text{ s}$} (s4.south);
+    \draw[trans] (s4.north) -- node[left, align=right]{\texttt{CONFIRM\_RESUME}\\(Clique Humano)} (s0.south);
+\end{tikzpicture}%
+}
+\caption{Máquina de Estados Finitos (FSM) de proteção embarcada e transições determinísticas de contingência.}
+\label{fig:fsm}
+\end{figure}
+
+\subsection{Análise dos Quatro Modos de Falha Independentes}
+
+\begin{table}[H]
+\centering
+\caption{Matriz de resposta determinística aos 4 modos independentes de falha e atuação nos 8 LEDs.}
+\label{tab:falhas}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.9cm} >{\centering\arraybackslash}p{3.0cm} >{\raggedright\arraybackslash}p{2.5cm} Y@{}}
+\toprule
+\textbf{Cenário de Falha} & \textbf{Gatilho} & \textbf{Estado Alvo} & \textbf{Ação Física no ROV e nos 8 LEDs da Protoboard} \\
+\midrule
+\textbf{1. Congelamento de Vídeo} (Comando vivo, câmera cai) & $\Delta t_{\text{vídeo}} > 650\text{ ms}$ & Estado 1 & \textbf{Impede pilotar às cegas:} apaga imediatamente o LED \texttt{W} (bloqueia avanço frontal) e pisca Verde + Vermelho juntos. \\
+\addlinespace[3pt]
+\textbf{2. Latência Acima do SLA} (\textit{Brownout} 4G sem Auto SD-WAN) & $\text{RTT} > 250\text{ ms}$ ou $\Delta t_{\text{HB}} \ge 0,50\text{ s}$ & Estado 1 & Estaciona em \textit{hovering} ativo mantendo \textit{setpoint} de profundidade; se em \texttt{Auto SD-WAN}, migra p/ Rota 2 antes de degradar! \\
+\addlinespace[3pt]
+\textbf{3. Queda Total da Terra} (Cabo RJ45 puxado / Queda WAN) & $\Delta t_{\text{OCC}} \ge 1,50\text{ s}$ & \textbf{Estado 2 (Rota 8)} & Revoga Macaé (apaga Verde), pisca Vermelho rápido e \textbf{acende o LED \texttt{S} sozinho por $4,50\text{ s}$} (recuo seguro $-35\%$, PWM $1360\;\mu\text{s}$), estacionando depois em neutro. \\
+\addlinespace[3pt]
+\textbf{4. Corte do Umbilical} (Falha RPi 3 $\leftrightarrow$ ESP32) & Corte físico ou $\Delta t \ge 15,0\text{ s}$ & Estado 3 & O próprio \textbf{ESP32} assume autonomia submarina local ($50\text{ Hz}$), corta propulsão horizontal ($1500\;\mu\text{s}$) e acende Vermelho fixo. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{alertbox}{Regra de Ouro da Retomada Segura (\textit{Estado 4} + Anti-Replay \texttt{SEQ})}
+\begin{itemize}[leftmargin=1.3em, itemsep=0.2em]
+    \item \textbf{Proibição de Retorno Automático Abrupto:} Quando o cabo RJ45 é reconectado após um \textit{failsafe}, o sistema exige \textbf{$3,00\text{ s}$ contínuos de estabilidade} antes de ir ao \textbf{Estado 4} (LED Vermelho aceso + LED Verde piscando) e permanece travado em segurança até o piloto clicar explicitamente em \textbf{\texttt{CONFIRMAR RETOMADA DE AUTORIDADE}}.
+    \item \textbf{Proteção Anti-Replay (\texttt{SEQ}):} Comandos antigos retidos em buffers satelitais ($\texttt{SEQ} \le \texttt{ultimoSeqAceito}$) são descartados instantaneamente pelo ESP32 (\texttt{SEQ\_DROP}) em menos de $200\;\mu\text{s}$, evitando movimentos fantasmas fora de hora.
+\end{itemize}
+\end{alertbox}
+
+% =============================================================================
+% SEÇÃO 5: GUIA DIDÁTICO DOS ELEMENTOS DA INTERFACE HTML
+% =============================================================================
+\section{Guia Completo dos Elementos da Interface HTML do Operador}
+
+Para que você explique com total domínio qualquer parte da tela (\texttt{cockpit\_occ\_desktop.html}) caso a banca pergunte durante a apresentação, a Tabela~\ref{tab:html} documenta todos os componentes visuais do Cockpit do Operador:
+
+\small
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{4.0cm} >{\raggedright\arraybackslash}p{2.9cm} >{\raggedright\arraybackslash}p{8.6cm}@{}}
+\caption{Descrição funcional de todos os componentes presentes em \texttt{cockpit\_occ\_desktop.html}.} \label{tab:html} \\
+\toprule
+\textbf{Elemento no HTML} & \textbf{Localização} & \textbf{O que Mostra e Como Funciona Tecnicamente} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Elemento no HTML} & \textbf{Localização} & \textbf{O que Mostra e Como Funciona Tecnicamente} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+
+\textbf{5 Badges de Topo} (\texttt{RPi3}, \texttt{Rota}, \texttt{Câmera}, \texttt{ESP32}, \texttt{Estado}) & Barra Superior & Resumo instantâneo de saúde: carga de CPU e temperatura térmica real da Raspberry Pi 3, rota ativa (ou alerta amarelo de \textit{Failover}), FPS da câmera, conexão serial USB e estado atual da FSM (0 a 4). \\
+\addlinespace[4pt]
+\textbf{Cartões \texttt{ROTA 1 (wlan0)} e \texttt{ROTA 2 (usb0)}} & Coluna Esquerda (Seção 1) & Exibem os IPs reais detectados no Linux e as taxas reais de tráfego ($\downarrow\text{RX}$ e $\uparrow\text{TX}$ em \texttt{KB/s} lidas de \texttt{/proc/net/dev}), comprovando ao vivo o vídeo entrando por \texttt{usb0} e saindo por \texttt{wlan0}. \\
+\addlinespace[4pt]
+\textbf{4 Botões de Política SD-WAN} & Coluna Esquerda (Seção 1) & Alternam instantaneamente entre \texttt{Rota 1}, \texttt{Rota 2}, \texttt{Rota 4 Assimétrica} e \texttt{Auto SD-WAN} via \texttt{POST /api/action}. \\
+\addlinespace[4pt]
+\textbf{Checkbox \texttt{Emular atraso offshore}} & Coluna Esquerda (Seção 1) & Desmarcado (padrão): opera na velocidade física pura da bancada ($0\text{ ms}$ artificial). Marcado: injeta os atrasos e \textit{jitters} reais marítimos nos comandos e no buffer de vídeo. \\
+\addlinespace[4pt]
+\textbf{Botão \texttt{Simular Queda no 4G Costeiro}} & Coluna Esquerda (Seção 1) & Eleva o RTT do 4G acima do SLA ($295\text{ ms}$). Demonstra a degradação na Rota 1 fixa versus o \textbf{Failover Automático} transparente para a Rota 2 quando em \texttt{Auto SD-WAN}. \\
+\addlinespace[4pt]
+\textbf{Controle da Câmera + Watchdog de Vídeo} & Coluna Esquerda (Seção 2) & Seleciona \texttt{IP Webcam} (MJPEG) ou \texttt{Larix Broadcaster} (SRT \texttt{:9000}), conecta o fluxo na porta dedicada \texttt{:8096} e ativa a trava automática de avanço caso a imagem congele por $> 650\text{ ms}$. \\
+\addlinespace[4pt]
+\textbf{Visão Submarina + Cronômetro \texttt{00:00.000}} & Coluna Central (Seção 3) & Exibe a câmera ao vivo acima de um cronômetro de milissegundos a $60\text{ Hz}$. Apontar o celular para a tela e tirar um \textit{print} mede fisicamente a latência óptica \textit{Glass-to-Glass}. \\
+\addlinespace[4pt]
+\textbf{6 Cartões de KPIs (incluindo P50 e P95)} & Coluna Central (Meio) & Medem: (1) Ida e volta total do comando + fatia USB + tempo interno do chip ESP32 em $\mu\text{s}$; (2) \textbf{Mediana (P50) e Percentil 95 (P95)} sobre até 120 comandos; (3) Canais da rota; (4) FPS e Mbps do vídeo; (5) CPU/Temp do RPi 3; (6) Contador \texttt{SEQ} e descartes \textit{Anti-Replay}. \\
+\addlinespace[4pt]
+\textbf{D-Pad \texttt{W/A/S/D/Q/E} + Espelho dos 8 LEDs} & Coluna Central (Seção 4) & Permite pilotar pelo teclado (sem fila acumulativa, com \textit{auto-retry}) e espelha em tempo real os 8 pinos físicos do ESP32 (\texttt{D22=W, D18=A, D19=S, D21=D, D5=Q, D4=E, D2=Verde, D23=Vermelho}), além do botão de \textit{HardReset} remoto da USB. \\
+\addlinespace[4pt]
+\textbf{Painel de Falhas, Rota 8 e Retomada} & Coluna Direita (Seção 5) & Botões para simular corte de comando WAN (Rota 8), congelamento de vídeo, corte de umbilical, teste de pacote \texttt{SEQ} obsoleto, vigilância real do cabo RJ45 e botão \texttt{CONFIRMAR RETOMADA DE AUTORIDADE}. \\
+\addlinespace[4pt]
+\textbf{Sensores Submarinos, PWMs e Console JSON} & Coluna Direita (Seções 6 e 7) & Exibe profundidade ($m$), rumo ($^\circ$), \textit{pitch}, temperatura da água, tensão/corrente, pulsos PWM ($1100\text{--}1900\;\mu\text{s}$) e o histórico cronológico dos eventos SD-WAN e pacotes JSON do ESP32. \\
+\end{longtable}
+\normalsize
+
+% =============================================================================
+% SEÇÃO 6: ROTEIRO ESTRATÉGICO DO PITCH E Q&A DA BANCA
+% =============================================================================
+\section{Roteiro Estratégico de Pitch e Respostas para Perguntas da Banca}
+
+\subsection{Estrutura Sugerida de Apresentação (3 a 5 Minutos)}
+
+\begin{enumerate}[leftmargin=1.5em, itemsep=0.35em]
+    \item \textbf{Gancho do Problema (30 s):} \textit{``Trazer o piloto do ROV do navio para Macaé economiza milhões e salva vidas, mas como pilotar uma máquina pesada no fundo do mar quando o satélite oscila, o 4G costeiro degrada e o vídeo pesado disputa espaço com o joystick?''}
+    \item \textbf{Pilar 1 --- SD-WAN Assimétrico na Prática (60 s):} Mostre o Raspberry Pi 3 com as duas interfaces reais (\texttt{wlan0} e \texttt{usb0}). Destaque a \textbf{Rota 4 Assimétrica} (comando rápido por um caminho, vídeo pesado por outro) e clique no botão de degradação do 4G com \textbf{Auto SD-WAN} ligado para provar a troca automática de rota sem interromper a operação.
+    \item \textbf{Pilar 2 --- Engenharia de Servidores Dedicados \texttt{:8095} e \texttt{:8096} (60 s):} Conte que, em bancada real, misturar vídeo e comandos causava perda e atraso de teclas. Explique como isolamos o \textbf{Servidor de Controle na porta \texttt{:8095}} (\texttt{HTTP/1.1 Keep-Alive}, \texttt{TCP\_NODELAY}, QoS Wi-Fi \texttt{LOWDELAY} e \texttt{SEQ} atômico --- $0,26\text{ ms}$ de overhead!) do \textbf{Servidor de Vídeo na porta \texttt{:8096}}, conquistando resposta instantânea nos 8 LEDs.
+    \item \textbf{Pilar 3 --- Contingência Autônoma Rota 8 em $< 5\text{ ms}$ (60 s):} Acenda o LED \texttt{W} (avanço) e corte o sinal WAN (ou puxe o cabo RJ45 do Desktop!). Mostre em $1,50\text{ s}$ o LED Verde apagando, o Vermelho piscando e o \textbf{LED \texttt{S} acendendo sozinho por $4,50\text{ s}$} para recuar o ROV da estrutura submarina, exigindo depois confirmação humana explícita no \textbf{Estado 4} quando o link retorna.
+\end{enumerate}
+
+\subsection{Perguntas Difíceis da Banca \& Respostas Prontas (Q\&A)}
+
+\begin{itemize}[leftmargin=1.4em, itemsep=0.45em]
+    \item \textbf{Pergunta 1: ``Por que vocês usam Mediana (P50) e P95 nos KPIs em vez de apenas média simples?''}\\
+    \textit{Resposta:} Porque em redes sem fio e satelitais a distribuição de atraso tem cauda longa: um único pico raro distorce a média, enquanto o \textbf{P95} garante estatisticamente para a engenharia de controle que $95\%$ de todos os comandos cumprem rigorosamente o SLA ($\le 250\text{ ms}$).
+
+    \item \textbf{Pergunta 2: ``O que acontece se um comando de avançar ficar preso 3 segundos no satélite e chegar atrasado no ROV?''}\\
+    \textit{Resposta:} Nosso protocolo carrega numeração monotônica \texttt{SEQ} com trava atômica na borda. Se um pacote atrasado chegar com $\texttt{SEQ} \le \texttt{ultimoSeqAceito}$, o filtro \textit{Anti-Replay} do ESP32 o descarta em menos de $200\;\mu\text{s}$ (\texttt{SEQ\_DROP}), impedindo qualquer movimento fantasma.
+
+    \item \textbf{Pergunta 3: ``E se a internet de comando estiver rápida ($30\text{ ms}$), mas só a câmera travar?''}\\
+    \textit{Resposta:} Tratamos falha de comando e falha de vídeo de forma \textbf{independente}! O Raspberry Pi cronometra cada quadro da câmera; se ficar $> 650\text{ ms}$ sem imagem nova, ele aciona o \textbf{Estado 1} no ESP32, apagando imediatamente o avanço (\texttt{W}) para impedir que o piloto colida o ROV olhando para uma tela congelada.
+
+    \item \textbf{Pergunta 4: ``Por que o ROV não volta a obedecer imediatamente assim que a internet volta?''}\\
+    \textit{Resposta:} Por segurança operacional (\textit{Human-in-the-Loop}): enlaces marítimos costumam oscilar (\textit{flapping}) antes de estabilizar. Exigimos uma histerese de $3,00\text{ s}$ ininterruptos de link saudável (\textbf{Estado 4}) seguida de confirmação humana consciente, evitando trancos mecânicos inesperados nos propulsores.
+\end{itemize}
+
+\end{document}

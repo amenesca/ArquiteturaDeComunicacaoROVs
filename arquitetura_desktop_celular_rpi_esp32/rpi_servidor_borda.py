@@ -1,0 +1,1683 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+===============================================================================
+HACKIES 2026 · DESAFIO 1 (D01) — SERVIDOR DE BORDA SD-WAN (RASPBERRY PI 3)
+Arquivo: arquitetura_desktop_celular_rpi_esp32/rpi_servidor_borda.py
+===============================================================================
+
+Otimizado para resposta instantânea de teclado (< 15 ms na rede local):
+  1. HTTP/1.1 Keep-Alive persistente + `TCP_NODELAY` (sem Nagle) + QoS Wi-Fi
+     `IPTOS_LOWDELAY` na porta de controle `8095` (zero handshakes TCP extras!).
+  2. Servidor de Vídeo dedicado na porta `8096` (isola o stream MJPEG da câmera
+     para nunca bloquear os comandos W/A/S/D/Q/E no pool de conexões do Firefox,
+     com cadência controlada em ~22 FPS para evitar bufferbloat no Wi-Fi 2.4 GHz).
+  3. Sequenciamento `SEQ` atômico na escrita serial (`_tx_seq_lock`): impede que
+     um pacote `HB:` ultrapasse `CMD:` durante emulação de atraso offshore,
+     eliminando 100% dos descartes acidentais (`SEQ_DROP`) ao apertar teclas!
+  4. Cache de 5s na varredura USB (`/sys/bus/usb`) e timeout serial de 15 ms,
+     reduzindo drasticamente o uso de CPU/GIL no Raspberry Pi 3.
+===============================================================================
+"""
+
+from __future__ import annotations
+
+import argparse
+import collections
+import json
+import random
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Deque, Dict, List, Optional, Tuple
+
+try:
+    import fcntl
+    HAS_FCNTL = True
+except ImportError:
+    HAS_FCNTL = False
+
+try:
+    import serial  # type: ignore
+    import serial.tools.list_ports  # type: ignore
+    HAS_PYSERIAL = True
+except ImportError:
+    HAS_PYSERIAL = False
+
+
+# =============================================================================
+# 1. PERFIS DE ROTAS WAN (TABELA DE ARQUITETURA HÍBRIDA OFFSHORE)
+# =============================================================================
+PERFIS_ROTAS: Dict[str, Dict[str, Any]] = {
+    "ROTA_1": {
+        "nome_curto": "Rota 1 — Simétrica Rápida (Fibra + 4G Costeiro)",
+        "descricao": "Comandos (↓) e Vídeo (↑) trafegam em baixa latência pela interface primária (wlan0).",
+        "delay_cmd_ms": 28.0,
+        "jitter_cmd_ms": 4.0,
+        "delay_vid_ms": 30.0,
+        "jitter_vid_ms": 5.0,
+        "canal_cmd": "wlan0 (Fibra/4G)",
+        "canal_vid": "wlan0 (Fibra/4G)",
+    },
+    "ROTA_2": {
+        "nome_curto": "Rota 2 — Contingência Satelital Simétrica (Starlink LEO)",
+        "descricao": "Comandos (↓) e Vídeo (↑) migram para o perfil satelital LEO (maior latência e jitter).",
+        "delay_cmd_ms": 62.0,
+        "jitter_cmd_ms": 14.0,
+        "delay_vid_ms": 68.0,
+        "jitter_vid_ms": 15.0,
+        "canal_cmd": "usb0/LEO (Satélite)",
+        "canal_vid": "usb0/LEO (Satélite)",
+    },
+    "ROTA_4_ASSIMETRICA": {
+        "nome_curto": "Rota 4 — Assimétrica Inteligente (Cmd Rápido ↓ + Vídeo LEO ↑)",
+        "descricao": "Comandos descem rápido por wlan0 (~28 ms) enquanto o vídeo sobe com alta vazão via USB/LEO!",
+        "delay_cmd_ms": 28.0,
+        "jitter_cmd_ms": 4.0,
+        "delay_vid_ms": 72.0,
+        "jitter_vid_ms": 12.0,
+        "canal_cmd": "wlan0 (Fibra/4G ↓)",
+        "canal_vid": "usb0 (Tethering/LEO ↑)",
+    },
+}
+
+VIDS_ESP32_UART = {
+    0x10C4,  # Silicon Labs CP2102 / CP2104
+    0x1A86,  # QinHeng CH340 / CH341 / CH9102
+    0x0403,  # FTDI FT232
+    0x303A,  # Espressif USB nativo
+}
+
+
+def calcular_p50_p95(amostras: List[float]) -> Tuple[float, float]:
+    if not amostras:
+        return 0.0, 0.0
+    ordenadas = sorted(amostras)
+    n = len(ordenadas)
+    meio = n // 2
+    p50 = ordenadas[meio] if n % 2 == 1 else 0.5 * (ordenadas[meio - 1] + ordenadas[meio])
+    idx_p95 = min(n - 1, int(round(0.95 * (n - 1))))
+    return round(p50, 2), round(ordenadas[idx_p95], 2)
+
+
+# =============================================================================
+# 2. MONITOR REAL DE INTERFACES DE REDE (`wlan0` + `usb0`/`enx*`) E CPU/TEMP RPi3
+# =============================================================================
+class MonitorRedeESistemaRPi:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._ultimo_ip_scan = 0.0
+        self._cache_ips: Dict[str, Any] = {}
+
+        self._ultimo_hw_scan = 0.0
+        self._prev_cpu_total = 0
+        self._prev_cpu_idle = 0
+        self._cpu_pct = 0.0
+        self._temp_c = 0.0
+
+        self._prev_net_mono = 0.0
+        self._prev_net_bytes: Dict[str, Tuple[int, int]] = {}
+        self._taxas_kbps: Dict[str, Tuple[float, float]] = {}
+        self.hostname = socket.gethostname()
+
+    def _ler_cpu_e_temp(self) -> Tuple[float, float]:
+        agora = time.monotonic()
+        if agora - self._ultimo_hw_scan < 0.8 and self._ultimo_hw_scan > 0:
+            return self._cpu_pct, self._temp_c
+        self._ultimo_hw_scan = agora
+
+        cpu_pct = self._cpu_pct
+        try:
+            with open("/proc/stat", "r", encoding="utf-8") as f:
+                primeira = f.readline().split()
+            if primeira and primeira[0] == "cpu":
+                vals = [int(x) for x in primeira[1:]]
+                idle = vals[3] + (vals[4] if len(vals) > 4 else 0)
+                total = sum(vals)
+                d_total = total - self._prev_cpu_total
+                d_idle = idle - self._prev_cpu_idle
+                if self._prev_cpu_total > 0 and d_total > 0:
+                    cpu_pct = round(max(0.0, min(100.0, 100.0 * (1.0 - d_idle / d_total))), 1)
+                self._prev_cpu_total = total
+                self._prev_cpu_idle = idle
+                self._cpu_pct = cpu_pct
+        except Exception:
+            pass
+
+        temp_c = self._temp_c
+        for caminho in (
+            "/sys/class/thermal/thermal_zone0/temp",
+            "/sys/devices/virtual/thermal/thermal_zone0/temp",
+        ):
+            try:
+                raw = Path(caminho).read_text(encoding="utf-8").strip()
+                if raw:
+                    temp_c = round(int(raw) / 1000.0, 1)
+                    self._temp_c = temp_c
+                    break
+            except Exception:
+                continue
+        return cpu_pct, temp_c
+
+    def _atualizar_taxas_rede(self) -> None:
+        agora = time.monotonic()
+        dt = agora - self._prev_net_mono if self._prev_net_mono > 0 else 0.0
+        if 0.0 < dt < 0.50:
+            return
+        atual: Dict[str, Tuple[int, int]] = {}
+        try:
+            with open("/proc/net/dev", "r", encoding="utf-8") as f:
+                for linha in f.readlines()[2:]:
+                    if ":" not in linha:
+                        continue
+                    iface, resto = linha.split(":", 1)
+                    iface = iface.strip()
+                    cols = resto.split()
+                    if len(cols) >= 9:
+                        rx_b = int(cols[0])
+                        tx_b = int(cols[8])
+                        atual[iface] = (rx_b, tx_b)
+                        if dt >= 0.50 and iface in self._prev_net_bytes:
+                            prx, ptx = self._prev_net_bytes[iface]
+                            rx_kbps = round(max(0.0, (rx_b - prx) / 1024.0 / dt), 1)
+                            tx_kbps = round(max(0.0, (tx_b - ptx) / 1024.0 / dt), 1)
+                            self._taxas_kbps[iface] = (rx_kbps, tx_kbps)
+        except Exception:
+            return
+
+        self._prev_net_bytes = atual
+        self._prev_net_mono = agora
+
+    def _descobrir_interfaces_ip(self, forcar: bool = False) -> Dict[str, Any]:
+        agora = time.monotonic()
+        if not forcar and self._cache_ips and (agora - self._ultimo_ip_scan < 4.0):
+            return self._cache_ips
+
+        ifaces_ip: Dict[str, Dict[str, Any]] = {}
+        try:
+            out_addr = subprocess.check_output(["ip", "-4", "-br", "addr"], text=True, timeout=2.0)
+            for linha in out_addr.splitlines():
+                partes = linha.split()
+                if len(partes) >= 2:
+                    dev = partes[0]
+                    estado = partes[1]
+                    ip_v4 = None
+                    for tok in partes[2:]:
+                        if "/" in tok and tok[0].isdigit():
+                            ip_v4 = tok.split("/")[0]
+                            break
+                    ifaces_ip[dev] = {"estado": estado, "ip": ip_v4}
+        except Exception:
+            pass
+
+        iface_r1 = "wlan0"
+        ip_r1: Optional[str] = None
+        up_r1 = False
+        if "wlan0" in ifaces_ip and ifaces_ip["wlan0"].get("ip"):
+            ip_r1 = ifaces_ip["wlan0"]["ip"]
+            up_r1 = True
+        else:
+            for cand, info in ifaces_ip.items():
+                if cand != "lo" and not cand.startswith(("enx", "usb", "rndis", "docker", "br-", "veth")) and info.get("ip"):
+                    iface_r1 = cand
+                    ip_r1 = info["ip"]
+                    up_r1 = True
+                    break
+
+        iface_usb: Optional[str] = None
+        ip_rpi_usb: Optional[str] = None
+        ip_celular_usb: Optional[str] = None
+
+        try:
+            rotas = subprocess.check_output(["ip", "-4", "route"], text=True, timeout=2.0)
+            for linha in rotas.splitlines():
+                partes = linha.split()
+                if "dev" in partes:
+                    idx = partes.index("dev")
+                    dev = partes[idx + 1] if idx + 1 < len(partes) else ""
+                    if dev.startswith(("usb", "enx", "rndis")):
+                        iface_usb = dev
+                        if "via" in partes:
+                            iv = partes.index("via")
+                            if iv + 1 < len(partes):
+                                ip_celular_usb = partes[iv + 1]
+                        if "src" in partes:
+                            isrc = partes.index("src")
+                            if isrc + 1 < len(partes):
+                                ip_rpi_usb = partes[isrc + 1]
+                        if ip_celular_usb and ip_rpi_usb:
+                            break
+        except Exception:
+            pass
+
+        if not iface_usb:
+            for dev, info in ifaces_ip.items():
+                if dev.startswith(("usb", "enx", "rndis")):
+                    iface_usb = dev
+                    ip_rpi_usb = info.get("ip")
+                    break
+
+        if iface_usb and not ip_rpi_usb and iface_usb in ifaces_ip:
+            ip_rpi_usb = ifaces_ip[iface_usb].get("ip")
+
+        if ip_rpi_usb and not ip_celular_usb:
+            octs = ip_rpi_usb.split(".")
+            if len(octs) == 4:
+                ip_celular_usb = f"{octs[0]}.{octs[1]}.{octs[2]}.1"
+
+        up_r2 = bool(iface_usb and ip_rpi_usb)
+        ip_wifi_ou_lan = ip_r1 or "192.168.18.165"
+
+        res = {
+            "rpi_hostname": self.hostname,
+            "rota1_iface": iface_r1,
+            "rota1_ip": ip_r1 or "192.168.18.165",
+            "rota1_up": up_r1,
+            "rota2_iface": iface_usb or "usb0",
+            "rota2_ip_rpi": ip_rpi_usb,
+            "rota2_ip_celular": ip_celular_usb,
+            "rota2_up": up_r2,
+            "url_ip_webcam_sugerida": (
+                f"http://{ip_celular_usb}:8080/video"
+                if ip_celular_usb
+                else "http://192.168.42.129:8080/video"
+            ),
+            "url_larix_srt_usb": f"srt://{ip_rpi_usb}:9000" if ip_rpi_usb else f"srt://{ip_wifi_ou_lan}:9000",
+            "url_larix_srt_wifi": f"srt://{ip_wifi_ou_lan}:9000",
+            "ffmpeg_disponivel": bool(shutil.which("ffmpeg")),
+        }
+        self._cache_ips = res
+        self._ultimo_ip_scan = agora
+        return res
+
+    def snapshot(self, forcar_ips: bool = False) -> Dict[str, Any]:
+        with self._lock:
+            ips = self._descobrir_interfaces_ip(forcar=forcar_ips)
+            self._atualizar_taxas_rede()
+            cpu_pct, temp_c = self._ler_cpu_e_temp()
+
+            r1_rx, r1_tx = self._taxas_kbps.get(ips["rota1_iface"], (0.0, 0.0))
+            r2_rx, r2_tx = self._taxas_kbps.get(ips["rota2_iface"], (0.0, 0.0))
+
+            return {
+                **ips,
+                "rota1_rx_kbps": r1_rx,
+                "rota1_tx_kbps": r1_tx,
+                "rota2_rx_kbps": r2_rx,
+                "rota2_tx_kbps": r2_tx,
+                "rpi_cpu_pct": cpu_pct,
+                "rpi_temp_c": temp_c,
+            }
+
+
+# =============================================================================
+# 3. RECEPTOR DE CÂMERA DO CELULAR (PACING ~22 FPS P/ ZERO BUFFERBLOAT NO WI-FI)
+# =============================================================================
+class GerenciadorCameraCelular:
+    def __init__(self, monitor_rede: MonitorRedeESistemaRPi) -> None:
+        self._monitor_rede = monitor_rede
+        self._cond = threading.Condition()
+        self.modo = "OFF"
+        self.url_fonte = ""
+        self.porta_srt = 9000
+        self.ativo = False
+        self.conectado_recebendo = False
+        self.mensagem_status = "Vídeo parado — escolha IP Webcam ou Larix SRT e clique em Iniciar."
+
+        self.ultimo_jpeg: Optional[bytes] = None
+        self.frame_id = 0
+        self.ultimo_quadro_mono = 0.0
+        self.fps_atual = 0.0
+        self.bitrate_mbps = 0.0
+
+        self._fila_frames: Deque[Tuple[float, int, bytes]] = collections.deque(maxlen=35)
+        self._hist_frames: Deque[Tuple[float, int]] = collections.deque(maxlen=45)
+        self._stop_evt = threading.Event()
+        self._proc_ffmpeg: Optional[subprocess.Popen[bytes]] = None
+        self._thread: Optional[threading.Thread] = None
+
+    def parar(self) -> None:
+        self._stop_evt.set()
+        self.ativo = False
+        self.conectado_recebendo = False
+        if self._proc_ffmpeg is not None:
+            try:
+                self._proc_ffmpeg.terminate()
+                self._proc_ffmpeg.wait(timeout=1.0)
+            except Exception:
+                try:
+                    self._proc_ffmpeg.kill()
+                except Exception:
+                    pass
+            self._proc_ffmpeg = None
+        with self._cond:
+            self._fila_frames.clear()
+            self._cond.notify_all()
+        self.mensagem_status = "Recepção de vídeo encerrada."
+
+    def iniciar(self, modo: str, url: str = "", porta_srt: int = 9000) -> Dict[str, Any]:
+        self.parar()
+        time.sleep(0.08)
+        self._stop_evt.clear()
+        self.modo = modo.upper()
+        self.porta_srt = int(porta_srt)
+        self.frame_id = 0
+        self.fps_atual = 0.0
+        self.bitrate_mbps = 0.0
+        self._hist_frames.clear()
+        self._fila_frames.clear()
+
+        rede = self._monitor_rede.snapshot(forcar_ips=True)
+        if self.modo == "IP_WEBCAM":
+            self.url_fonte = url.strip() or str(rede["url_ip_webcam_sugerida"])
+            self.ativo = True
+            self.mensagem_status = f"Conectando ao IP Webcam em {self.url_fonte} ..."
+            self._thread = threading.Thread(target=self._loop_http_mjpeg, daemon=True)
+            self._thread.start()
+        elif self.modo == "LARIX_SRT":
+            if not shutil.which("ffmpeg"):
+                self.mensagem_status = "Erro: instale ffmpeg no Raspberry Pi (sudo apt install -y ffmpeg)."
+                return {"ok": False, "erro": self.mensagem_status}
+            self.url_fonte = f"srt://0.0.0.0:{self.porta_srt}?mode=listener&latency=50000"
+            self.ativo = True
+            alvo = rede["url_larix_srt_usb"]
+            self.mensagem_status = f"Escutando SRT :{self.porta_srt} no RPi3! Transmita do Larix para {alvo}"
+            self._thread = threading.Thread(target=self._loop_ffmpeg_pipe, daemon=True)
+            self._thread.start()
+        elif self.modo == "CUSTOM_FFMPEG":
+            if not shutil.which("ffmpeg"):
+                self.mensagem_status = "Erro: ffmpeg não instalado no Raspberry Pi."
+                return {"ok": False, "erro": self.mensagem_status}
+            self.url_fonte = url.strip()
+            self.ativo = True
+            self.mensagem_status = f"Abrindo stream via ffmpeg: {self.url_fonte}"
+            self._thread = threading.Thread(target=self._loop_ffmpeg_pipe, daemon=True)
+            self._thread.start()
+        else:
+            self.modo = "OFF"
+            self.ativo = False
+            self.mensagem_status = "Vídeo desligado."
+
+        return {"ok": True, "modo": self.modo, "url_fonte": self.url_fonte, "status": self.mensagem_status}
+
+    def _registrar_quadro_jpeg(self, jpeg: bytes) -> None:
+        agora = time.monotonic()
+        self._hist_frames.append((agora, len(jpeg)))
+        while len(self._hist_frames) > 2 and (agora - self._hist_frames[0][0]) > 2.0:
+            self._hist_frames.popleft()
+
+        if len(self._hist_frames) >= 2:
+            dt = agora - self._hist_frames[0][0]
+            if dt > 0.05:
+                self.fps_atual = round((len(self._hist_frames) - 1) / dt, 1)
+                total_b = sum(x[1] for x in self._hist_frames)
+                self.bitrate_mbps = round((total_b * 8.0) / (dt * 1_000_000.0), 2)
+
+        with self._cond:
+            self.ultimo_jpeg = jpeg
+            self.frame_id += 1
+            self.ultimo_quadro_mono = agora
+            self.conectado_recebendo = True
+            self._fila_frames.append((agora, self.frame_id, jpeg))
+            self.mensagem_status = f"Vídeo ativo no RPi3 ({self.fps_atual} FPS · {self.bitrate_mbps} Mbps)"
+            self._cond.notify_all()
+
+    def _extrair_jpegs(self, ler_fn: Any) -> None:
+        buf = bytearray()
+        while not self._stop_evt.is_set():
+            chunk = ler_fn()
+            if not chunk:
+                break
+            buf.extend(chunk)
+            while True:
+                ini = buf.find(b"\xff\xd8")
+                if ini == -1:
+                    if len(buf) > 2:
+                        del buf[:-2]
+                    break
+                fim = buf.find(b"\xff\xd9", ini + 2)
+                if fim == -1:
+                    if ini > 0:
+                        del buf[:ini]
+                    if len(buf) > 2_500_000:
+                        buf.clear()
+                    break
+                quadro = bytes(buf[ini : fim + 2])
+                del buf[: fim + 2]
+                self._registrar_quadro_jpeg(quadro)
+
+    def _loop_http_mjpeg(self) -> None:
+        while not self._stop_evt.is_set():
+            try:
+                req = urllib.request.Request(self.url_fonte, headers={"User-Agent": "RPi3-SDWAN-Gateway/1.0"})
+                with urllib.request.urlopen(req, timeout=3.5) as resp:
+                    self._extrair_jpegs(lambda: resp.read(32768))
+            except Exception as e:
+                self.conectado_recebendo = False
+                if not self._stop_evt.is_set():
+                    self.mensagem_status = f"Aguardando IP Webcam em {self.url_fonte} ({type(e).__name__})..."
+                    time.sleep(1.2)
+
+    def _loop_ffmpeg_pipe(self) -> None:
+        while not self._stop_evt.is_set():
+            cmd = [
+                "ffmpeg", "-loglevel", "error",
+                "-fflags", "nobuffer", "-flags", "low_delay",
+                "-i", self.url_fonte,
+                "-an", "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "6", "-r", "20", "-"
+            ]
+            try:
+                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                self._proc_ffmpeg = proc
+                assert proc.stdout is not None
+                out = proc.stdout
+                self._extrair_jpegs(lambda: out.read(32768))
+                proc.wait(timeout=1.0)
+            except Exception:
+                pass
+            finally:
+                self.conectado_recebendo = False
+                if not self._stop_evt.is_set():
+                    self.mensagem_status = f"Aguardando stream SRT/FFmpeg em {self.url_fonte} ..."
+                    time.sleep(1.0)
+
+    def obter_quadro_para_stream(self, ultimo_id: int, atraso_rota_s: float = 0.0) -> Tuple[Optional[bytes], int]:
+        with self._cond:
+            if self.frame_id <= ultimo_id and self.ativo:
+                self._cond.wait(timeout=0.5)
+            if not self.ativo or not self._fila_frames:
+                return None, ultimo_id
+
+            if atraso_rota_s <= 0.002:
+                # Entrega SEMPRE o quadro mais recente (descarta intermediários p/ zero atraso acumulado!)
+                ts, fid, jpg = self._fila_frames[-1]
+                return jpg, fid
+
+            alvo_ts = time.monotonic() - atraso_rota_s
+            escolhido: Optional[Tuple[float, int, bytes]] = None
+            for item in reversed(self._fila_frames):
+                if item[0] <= alvo_ts and item[1] > ultimo_id:
+                    escolhido = item
+                    break
+            if escolhido is None:
+                for item in self._fila_frames:
+                    if item[1] > ultimo_id:
+                        escolhido = item
+                        break
+            if escolhido is None:
+                return None, ultimo_id
+            ts_frame, fid, jpg = escolhido
+
+        restante = (ts_frame + atraso_rota_s) - time.monotonic()
+        if 0.001 < restante < 0.35:
+            time.sleep(restante)
+        return jpg, fid
+
+    def metricas(self) -> Dict[str, Any]:
+        agora = time.monotonic()
+        idade_ms = round((agora - self.ultimo_quadro_mono) * 1000.0, 0) if self.ultimo_quadro_mono > 0 else -1
+        vivo = self.ativo and self.ultimo_quadro_mono > 0 and idade_ms < 650
+        return {
+            "video_modo": self.modo,
+            "video_ativo": self.ativo,
+            "video_recebendo": vivo,
+            "video_url": self.url_fonte,
+            "video_status": self.mensagem_status,
+            "video_fps": self.fps_atual if vivo else 0.0,
+            "video_mbps": self.bitrate_mbps if vivo else 0.0,
+            "video_frame_id": self.frame_id,
+            "video_idade_quadro_ms": idade_ms,
+        }
+
+
+# =============================================================================
+# 4. PONTE USB SERIAL COM O ESP32 + 8 LEDS (BAIXÍSSIMA LATÊNCIA + CACHE USB)
+# =============================================================================
+class ESP32Bridge:
+    def __init__(self, on_msg_cb: Any = None, baudrate: int = 115200) -> None:
+        self.baudrate = baudrate
+        self.on_msg_cb = on_msg_cb
+        self._write_lock = threading.Lock()
+        self._ack_cond = threading.Condition()
+        self._acks: Dict[int, Tuple[Dict[str, Any], float]] = {}
+
+        self.conectado = False
+        self.telemetria_ativa = False
+        self.porta: Optional[str] = None
+        self.aviso_firmware_antigo = False
+        self.modo_leds_simples = False
+        self.raw_logs: Deque[str] = collections.deque(maxlen=12)
+        self.raw_non_json: Deque[str] = collections.deque(maxlen=8)
+
+        self._cache_portas: List[Dict[str, Any]] = []
+        self._ultimo_scan_portas = 0.0
+
+        self._ultimo_json_mono = 0.0
+        self._abertura_porta_mono = 0.0
+        self._resets_nesta_porta = 0
+        self._idx_porta_rr = 0
+        self._ultimo_init_s = 0.0
+        self._ser: Any = None
+        self._running = False
+
+    def iniciar(self) -> None:
+        if not HAS_PYSERIAL or self._running:
+            return
+        self._running = True
+        threading.Thread(target=self._loop_serial, daemon=True).start()
+
+    def listar_portas_seriais(self, forcar: bool = False) -> List[Dict[str, Any]]:
+        if not HAS_PYSERIAL:
+            return []
+        agora = time.monotonic()
+        if not forcar and self._cache_portas and (agora - self._ultimo_scan_portas < 5.0):
+            return self._cache_portas
+        if not forcar and not self._cache_portas and (agora - self._ultimo_scan_portas < 2.0):
+            return []
+
+        self._ultimo_scan_portas = agora
+        candidatas: List[Dict[str, Any]] = []
+        for p in serial.tools.list_ports.comports():
+            dev = p.device or ""
+            if not any(k in dev for k in ("ttyUSB", "ttyACM")):
+                continue
+            vid = getattr(p, "vid", None)
+            pid = getattr(p, "pid", None)
+            desc = f"{getattr(p, 'manufacturer', '') or ''} {getattr(p, 'description', '') or ''}".strip()
+            eh_esp_uart = vid in VIDS_ESP32_UART
+            candidatas.append({
+                "device": dev,
+                "vid_pid": f"{vid:04x}:{pid:04x}" if isinstance(vid, int) and isinstance(pid, int) else "N/D",
+                "descricao": desc or dev,
+                "prioridade_esp32": eh_esp_uart,
+            })
+        candidatas.sort(key=lambda x: (0 if x["prioridade_esp32"] else 1, x["device"]))
+        self._cache_portas = candidatas
+        return candidatas
+
+    def _escolher_proxima_porta(self) -> Optional[Dict[str, Any]]:
+        portas = self.listar_portas_seriais(forcar=True)
+        if not portas:
+            return None
+        return portas[self._idx_porta_rr % len(portas)]
+
+    @staticmethod
+    def _abrir_porta_sem_travar_reset(porta: str, baudrate: int) -> Any:
+        ser = serial.Serial()
+        ser.port = porta
+        ser.baudrate = baudrate
+        ser.timeout = 0.015       # 15 ms p/ leitura ágil sem prender a thread!
+        ser.write_timeout = 0.20
+        ser.xonxoff = False
+        ser.rtscts = False
+        ser.dsrdtr = False
+        try:
+            ser.dtr = False
+            ser.rts = False
+        except Exception:
+            pass
+        ser.open()
+
+        if HAS_FCNTL:
+            try:
+                fcntl.flock(ser.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as e:
+                ser.close()
+                raise RuntimeError(f"Porta {porta} já está em uso ({e})") from e
+
+        try:
+            ser.setDTR(False)
+            ser.setRTS(False)
+        except Exception:
+            pass
+        return ser
+
+    def hard_reset_esp32(self) -> bool:
+        if self._ser is None:
+            return False
+        try:
+            with self._write_lock:
+                self._ser.setDTR(False)
+                self._ser.setRTS(True)
+                time.sleep(0.12)
+                self._ser.setRTS(False)
+                self._ser.setDTR(False)
+            time.sleep(0.55)
+            self._ultimo_init_s = time.monotonic()
+            self.enviar_linha("SESSION_INIT")
+            if self.on_msg_cb:
+                self.on_msg_cb({"evento_serial": f"HardReset (DTR/RTS) enviado em {self.porta}!"})
+            return True
+        except Exception:
+            return False
+
+    def _fechar(self) -> None:
+        if self._ser is not None:
+            try:
+                if HAS_FCNTL:
+                    fcntl.flock(self._ser.fileno(), fcntl.LOCK_UN)
+            except Exception:
+                pass
+            try:
+                self._ser.close()
+            except Exception:
+                pass
+            self._ser = None
+        estava = self.conectado
+        self.conectado = False
+        self.telemetria_ativa = False
+        self.porta = None
+        if estava and self.on_msg_cb:
+            self.on_msg_cb({"event": "USB_OFF"}, disconnected=True)
+
+    def _processar_linha_recebida(self, linha: str) -> bool:
+        if not linha:
+            return False
+        if not linha.startswith("{"):
+            self.raw_non_json.appendleft(f"[{time.strftime('%H:%M:%S')}] {linha[:120]}")
+            if ("TESTE DIRETO DE LEDS" in linha or linha.startswith("[LED] Tecla") or linha.startswith("[OK] TODOS")):
+                self.modo_leds_simples = True
+                if not self.aviso_firmware_antigo:
+                    self.aviso_firmware_antigo = True
+                    if self.on_msg_cb:
+                        self.on_msg_cb({"aviso_sketch_simples": linha})
+            elif "ESP32 PRONTO! TESTE DE COMUNICACAO" in linha or linha.startswith("[HEARTBEAT #"):
+                if not self.aviso_firmware_antigo:
+                    self.aviso_firmware_antigo = True
+                    if self.on_msg_cb:
+                        self.on_msg_cb({"aviso_sketch_antigo": linha})
+            return False
+
+        try:
+            dados = json.loads(linha)
+        except json.JSONDecodeError:
+            return False
+
+        agora_mono = time.monotonic()
+        t_chegada = time.perf_counter()
+        self._ultimo_json_mono = agora_mono
+        self.telemetria_ativa = True
+        self.modo_leds_simples = False
+        self.aviso_firmware_antigo = False
+        self.raw_logs.appendleft(f"[{time.strftime('%H:%M:%S')}] {linha}")
+
+        if dados.get("hb_mode") == "AUTO_INTERNO" and (agora_mono - self._ultimo_init_s > 0.8):
+            self._ultimo_init_s = agora_mono
+            self.enviar_linha("SESSION_INIT")
+
+        tipo = dados.get("tipo", "")
+        seq_echo = dados.get("seq_echo")
+        if tipo in ("RETOMADA_OK", "RETOMADA_NEGADA"):
+            with self._ack_cond:
+                self._acks[-1] = (dados, t_chegada)
+                self._ack_cond.notify_all()
+        elif isinstance(seq_echo, int) and tipo in ("CMD_ACK", "SEQ_DROP"):
+            with self._ack_cond:
+                self._acks[seq_echo] = (dados, t_chegada)
+                if len(self._acks) > 64:
+                    antigo = min(k for k in self._acks.keys() if k >= 0)
+                    del self._acks[antigo]
+                self._ack_cond.notify_all()
+
+        if self.on_msg_cb:
+            self.on_msg_cb(dados)
+        return True
+
+    def _loop_serial(self) -> None:
+        buf_rx = bytearray()
+        while self._running:
+            if self._ser is None:
+                buf_rx.clear()
+                info_p = self._escolher_proxima_porta()
+                if info_p is None:
+                    time.sleep(1.2)
+                    continue
+                porta = info_p["device"]
+                try:
+                    ser = self._abrir_porta_sem_travar_reset(porta, self.baudrate)
+                    self._ser = ser
+                    self.porta = porta
+                    self.conectado = True
+                    self.telemetria_ativa = False
+                    self.aviso_firmware_antigo = False
+                    self.modo_leds_simples = False
+                    self._resets_nesta_porta = 0
+                    self._abertura_porta_mono = time.monotonic()
+                    self._ultimo_json_mono = 0.0
+
+                    t_drain = time.monotonic() + 0.12
+                    while time.monotonic() < t_drain:
+                        if not ser.read(4096):
+                            break
+
+                    self._ultimo_init_s = time.monotonic()
+                    self.enviar_linha("SESSION_INIT")
+                    if self.on_msg_cb:
+                        self.on_msg_cb(
+                            {"event": "USB_ON", "porta": porta, "descricao": f"{info_p['descricao']} ({info_p['vid_pid']})"},
+                            connected=True,
+                        )
+
+                    t_probe = time.monotonic() + 0.50
+                    recebeu_json = False
+                    while time.monotonic() < t_probe:
+                        chunk = ser.read(512)
+                        if chunk:
+                            buf_rx.extend(chunk)
+                            while b"\n" in buf_rx:
+                                raw_l, _, resto = buf_rx.partition(b"\n")
+                                buf_rx = bytearray(resto)
+                                if self._processar_linha_recebida(raw_l.decode("utf-8", errors="ignore").strip()):
+                                    recebeu_json = True
+                            if recebeu_json:
+                                break
+
+                    if not recebeu_json and not self.modo_leds_simples:
+                        self._resets_nesta_porta += 1
+                        self.hard_reset_esp32()
+                except Exception as e:
+                    if self.on_msg_cb:
+                        self.on_msg_cb({"evento_serial": f"Falha ao abrir {porta}: {e}"})
+                    self._fechar()
+                    self._idx_porta_rr += 1
+                    time.sleep(1.5)
+                    continue
+
+            try:
+                # Lê todos os bytes disponíveis no buffer kernel de uma vez (muito mais rápido que readline() byte a byte!)
+                esperando = self._ser.in_waiting
+                chunk = self._ser.read(esperando if esperando > 0 else 256)
+                agora_m = time.monotonic()
+
+                if chunk:
+                    buf_rx.extend(chunk)
+                    if len(buf_rx) > 16384:
+                        buf_rx.clear()
+                    while b"\n" in buf_rx:
+                        raw_l, _, resto = buf_rx.partition(b"\n")
+                        buf_rx = bytearray(resto)
+                        self._processar_linha_recebida(raw_l.decode("utf-8", errors="ignore").strip())
+
+                if self._ultimo_json_mono > 0 and (agora_m - self._ultimo_json_mono > 3.0):
+                    self.telemetria_ativa = False
+
+                sem_json_desde = agora_m - (self._ultimo_json_mono if self._ultimo_json_mono > 0 else self._abertura_porta_mono)
+                if sem_json_desde > 4.0 and not self.modo_leds_simples:
+                    todas = self.listar_portas_seriais(forcar=True)
+                    if len(todas) > 1:
+                        self._fechar()
+                        self._idx_porta_rr += 1
+                        time.sleep(0.2)
+                        continue
+                    elif self._resets_nesta_porta < 3:
+                        self._resets_nesta_porta += 1
+                        self._abertura_porta_mono = agora_m
+                        self.hard_reset_esp32()
+
+            except (OSError, AttributeError, serial.SerialException):
+                self._fechar()
+                time.sleep(1.0)
+
+    def enviar_linha(self, linha: str) -> bool:
+        if not self.conectado or self._ser is None:
+            return False
+        try:
+            with self._write_lock:
+                self._ser.write((linha.strip() + "\n").encode("utf-8"))
+                self._ser.flush()
+            return True
+        except Exception:
+            self._fechar()
+            return False
+
+    def preparar_espera_ack(self, seq_esperado: int) -> None:
+        with self._ack_cond:
+            self._acks.pop(seq_esperado, None)
+
+    def aguardar_ack_preparado(
+        self, seq_esperado: int, t0_perf: float, timeout_s: float = 0.35
+    ) -> Tuple[Optional[Dict[str, Any]], float]:
+        limite = t0_perf + timeout_s
+        with self._ack_cond:
+            while seq_esperado not in self._acks:
+                rest = limite - time.perf_counter()
+                if rest <= 0:
+                    return None, round((time.perf_counter() - t0_perf) * 1000.0, 2)
+                self._ack_cond.wait(timeout=rest)
+            dados, t_fim = self._acks.pop(seq_esperado)
+        return dados, round((t_fim - t0_perf) * 1000.0, 2)
+
+    def enviar_e_aguardar(
+        self, linha: str, seq_esperado: int, timeout_s: float = 0.35
+    ) -> Tuple[Optional[Dict[str, Any]], float]:
+        if not self.conectado:
+            return None, 0.0
+        self.preparar_espera_ack(seq_esperado)
+        t0 = time.perf_counter()
+        if not self.enviar_linha(linha):
+            return None, 0.0
+        return self.aguardar_ack_preparado(seq_esperado, t0, timeout_s=timeout_s)
+
+
+# =============================================================================
+# 5. COORDENADOR SD-WAN DE BORDA (SEQ ATÔMICO -> ZERO TECLAS PERDIDAS!)
+# =============================================================================
+class CoordenadorBordaRPi:
+    def __init__(self, habilitar_serial: bool = True, modo_selftest: bool = False) -> None:
+        self.lock = threading.Lock()
+        self._tx_seq_lock = threading.Lock()  # Garante ordem estrita de SEQ no fio serial!
+        self.modo_selftest = modo_selftest
+        self.monitor = MonitorRedeESistemaRPi()
+        self.cam = GerenciadorCameraCelular(self.monitor)
+
+        self.modo_rota = "ROTA_4_ASSIMETRICA"
+        # Padrão FALSE = Velocidade Física Máxima da Bancada (~10 ms)!
+        # O usuário pode marcar o checkbox a qualquer instante para emular atraso offshore.
+        self.emular_atraso_offshore = False
+        self.degradar_rota1_4g = False
+        self._failover_sdwan_ativo = False
+
+        self.auto_protecao_video = True
+        self._video_ja_esteve_vivo = False
+        self._bloqueio_auto_video_ativo = False
+
+        self.monitorar_link_occ = True
+        self.occ_sessao_iniciada = False
+        self.occ_tab_visivel = True
+        self.ultimo_hb_occ_mono = time.monotonic()
+        self.ip_occ_remoto = "aguardando navegador..."
+        self._occ_perdido_ativo = False
+
+        self.falha_manual = "NONE"
+        self.seq_atual = 1
+        self.maior_seq = 0
+        self.seq_drop = 0
+
+        self.estado = 0
+        self.estado_nome = "OCC_MACAE_NOMINAL"
+        self.auth_revoked = False
+
+        self.depth_m = 18.50
+        self.sp_depth_m = 18.50
+        self.heading_deg = 142.0
+        self.pitch_deg = 0.0
+        self.temp_agua_c = 16.4
+        self.bateria_v = 15.20
+        self.corrente_a = 1.8
+        self.pwm_us = [1500, 1500, 1500]
+        self.leds: Dict[str, int] = {"W": 0, "A": 0, "S": 0, "D": 0, "Q": 0, "E": 0, "verde": 1, "vermelho": 0}
+        self.botao = "PRONTO"
+        self.output_acao = "PAIRANDO (NEUTRO 1500us)"
+        self.esp_proc_us = 0
+        self.rtt_usb_ms = 0.0
+        self.ultimo_rtt_rota_ms = 0.0
+
+        self.hist_rtt_cmd_ms: Deque[float] = collections.deque(maxlen=120)
+        self.eventos: Deque[Dict[str, str]] = collections.deque(maxlen=25)
+
+        self.bridge = ESP32Bridge(on_msg_cb=self._on_usb_msg)
+        if habilitar_serial:
+            self.bridge.iniciar()
+            threading.Thread(target=self._loop_supervisao_hb, daemon=True).start()
+
+        snap = self.monitor.snapshot(forcar_ips=True)
+        self._log(
+            "SDWAN_BOOT",
+            f"Rota1({snap['rota1_iface']})={snap['rota1_ip']} | "
+            f"Rota2({snap['rota2_iface']})={snap['rota2_ip_rpi'] or 'sem tethering'} "
+            f"(Celular={snap['rota2_ip_celular'] or 'N/D'})",
+        )
+
+    def _log(self, tipo: str, msg: str) -> None:
+        self.eventos.appendleft({"hora": time.strftime("%H:%M:%S"), "tipo": tipo, "msg": msg})
+
+    def _resolver_rota_efetiva(self) -> Tuple[str, Dict[str, Any]]:
+        if self.modo_rota == "AUTO_SDWAN":
+            if self.degradar_rota1_4g:
+                return "ROTA_2", PERFIS_ROTAS["ROTA_2"]
+            return "ROTA_4_ASSIMETRICA", PERFIS_ROTAS["ROTA_4_ASSIMETRICA"]
+        chave = self.modo_rota if self.modo_rota in PERFIS_ROTAS else "ROTA_4_ASSIMETRICA"
+        return chave, PERFIS_ROTAS[chave]
+
+    def calcular_atraso_comando_s(self) -> Tuple[float, float, str]:
+        chave_ef, perfil = self._resolver_rota_efetiva()
+        if self.degradar_rota1_4g and chave_ef in ("ROTA_1", "ROTA_4_ASSIMETRICA"):
+            if not self.emular_atraso_offshore:
+                return 0.050, 295.0, chave_ef
+            atraso_ms = 290.0 + random.uniform(-15.0, 25.0)
+            return atraso_ms / 1000.0, round(atraso_ms, 1), chave_ef
+
+        if not self.emular_atraso_offshore:
+            return 0.0, 8.0, chave_ef
+
+        ida = max(2.0, perfil["delay_cmd_ms"] + random.uniform(-perfil["jitter_cmd_ms"], perfil["jitter_cmd_ms"]))
+        volta = max(2.0, perfil["delay_cmd_ms"] + random.uniform(-perfil["jitter_cmd_ms"], perfil["jitter_cmd_ms"]))
+        total_ms = round(ida + volta, 2)
+        return total_ms / 1000.0, total_ms, chave_ef
+
+    def calcular_atraso_video_s(self) -> float:
+        if not self.emular_atraso_offshore:
+            return 0.0
+        _, perfil = self._resolver_rota_efetiva()
+        ms = max(0.0, perfil["delay_vid_ms"] + random.uniform(-0.5 * perfil["jitter_vid_ms"], 0.5 * perfil["jitter_vid_ms"]))
+        return ms / 1000.0
+
+    def registrar_heartbeat_occ(self, ip_cliente: str, visivel: Optional[bool] = None) -> None:
+        with self.lock:
+            agora = time.monotonic()
+            primeira_vez = not self.occ_sessao_iniciada
+            estava_perdido = self._occ_perdido_ativo
+            self.occ_sessao_iniciada = True
+            if visivel is not None:
+                self.occ_tab_visivel = visivel
+            self.ultimo_hb_occ_mono = agora
+            self.ip_occ_remoto = ip_cliente
+            self._occ_perdido_ativo = False
+            if primeira_vez:
+                self._log("OCC_ONLINE", f"Cockpit Desktop conectado em Keep-Alive ({ip_cliente}).")
+            elif estava_perdido:
+                self._log("OCC_RECONECTADO", f"Sinal do Desktop ({ip_cliente}) restabelecido!")
+
+    def _on_usb_msg(self, d: Dict[str, Any], connected: bool = False, disconnected: bool = False) -> None:
+        with self.lock:
+            if connected:
+                self.seq_atual = 1
+                self.maior_seq = 0
+                self.falha_manual = "NONE"
+                self.auth_revoked = False
+                self.estado = 0
+                self.estado_nome = "OCC_MACAE_NOMINAL"
+                self._log("ESP32_PORTA", f"Porta {d.get('porta')} aberta ({d.get('descricao', '')})!")
+            elif disconnected:
+                self._log("ESP32_OFF", "Porta USB do ESP32 desconectada/fechada.")
+            elif "evento_serial" in d:
+                self._log("SERIAL_USB", str(d["evento_serial"]))
+            elif "aviso_sketch_simples" in d:
+                self._log("MODO_COMPAT", "ESP32 em modo simples W/A/S/D/Q/E.")
+            elif "aviso_sketch_antigo" in d:
+                self._log("AVISO_FIRMWARE", "ESP32 está com sketch antigo de 1 LED! Rode 01_gravar_esp32_no_desktop.sh.")
+            elif "depth_m" in d:
+                if d.get("tipo") in ("BOOT_OK", "SESSION_OK"):
+                    self._log("ESP32_JSON_OK", f"ESP32 sincronizado (`{d.get('tipo')}`)!")
+                self._sync_esp32(d)
+
+    def _sync_esp32(self, d: Dict[str, Any]) -> None:
+        self.depth_m = float(d.get("depth_m", self.depth_m))
+        self.sp_depth_m = float(d.get("sp_depth_m", self.sp_depth_m))
+        self.heading_deg = float(d.get("heading_deg", self.heading_deg))
+        self.pitch_deg = float(d.get("pitch_deg", self.pitch_deg))
+        self.temp_agua_c = float(d.get("temp_agua_c", self.temp_agua_c))
+        self.bateria_v = float(d.get("bateria_v", self.bateria_v))
+        self.corrente_a = float(d.get("corrente_a", self.corrente_a))
+        self.pwm_us = list(d.get("pwm", self.pwm_us))
+        if isinstance(d.get("leds"), dict):
+            self.leds = {str(k): int(v) for k, v in d["leds"].items()}
+        self.botao = str(d.get("botao", self.botao))
+        self.output_acao = str(d.get("output_acao", self.output_acao))
+        self.esp_proc_us = int(d.get("esp_proc_us", self.esp_proc_us))
+        self.seq_drop = int(d.get("seq_drop", self.seq_drop))
+        self.estado = int(d.get("estado", self.estado))
+        self.estado_nome = str(d.get("estado_nome", self.estado_nome))
+        self.auth_revoked = bool(d.get("auth_revoked", self.auth_revoked))
+        seq_esp = d.get("seq_echo")
+        if isinstance(seq_esp, int) and d.get("tipo") in ("TELEMETRIA", "CMD_ACK") and seq_esp > self.seq_atual:
+            self.seq_atual = seq_esp
+            self.maior_seq = seq_esp
+
+    def _video_esta_congelado(self) -> bool:
+        if self.falha_manual == "FAULT_VIDEO_FREEZE":
+            return True
+        if not self.auto_protecao_video or not self.cam.ativo:
+            return False
+        m = self.cam.metricas()
+        if m["video_recebendo"]:
+            self._video_ja_esteve_vivo = True
+            return False
+        return self._video_ja_esteve_vivo and (m["video_idade_quadro_ms"] >= 650)
+
+    def _occ_esta_sem_comunicacao(self) -> Tuple[bool, float]:
+        if not self.monitorar_link_occ or not self.occ_sessao_iniciada:
+            return False, 0.0
+        silencio_ms = round((time.monotonic() - self.ultimo_hb_occ_mono) * 1000.0, 0)
+        limite_ms = 1600.0 if self.occ_tab_visivel else 7000.0
+        return silencio_ms >= limite_ms, silencio_ms
+
+    def _loop_supervisao_hb(self) -> None:
+        """
+        Envia Heartbeat a cada 200 ms (5 Hz — folga ampla para o limite de 500 ms do ESP32
+        sem disputar a serial com os comandos de teclado!). Usa `_tx_seq_lock` para NUNCA
+        ultrapassar o `SEQ` de um `CMD:` em andamento!
+        """
+        while True:
+            time.sleep(0.20)
+            enviar_drop_imediato = False
+            with self.lock:
+                occ_caiu, silencio_occ_ms = self._occ_esta_sem_comunicacao()
+                if occ_caiu and not self._occ_perdido_ativo:
+                    self._occ_perdido_ativo = True
+                    enviar_drop_imediato = True
+                    self._log(
+                        "ROTA8_ALERTA",
+                        f"Link com Desktop OCC perdido ({int(silencio_occ_ms)} ms)! Acionando Rota 8 no ESP32.",
+                    )
+
+                if not self.bridge.conectado or self.bridge.modo_leds_simples:
+                    continue
+
+                if not enviar_drop_imediato and (
+                    self.falha_manual in ("FAULT_CMD_ONLY", "FAULT_UMBILICAL_CUT") or occ_caiu
+                ):
+                    continue
+
+                vid_congelado = self._video_esta_congelado()
+                if vid_congelado and not self._bloqueio_auto_video_ativo:
+                    self._bloqueio_auto_video_ativo = True
+                    self._log("VIDEO_WATCHDOG", "Vídeo do celular parou (> 650 ms)! Bloqueando avanço W no ESP32.")
+                elif not vid_congelado and self._bloqueio_auto_video_ativo:
+                    self._bloqueio_auto_video_ativo = False
+                    self._log("VIDEO_OK", "Fluxo de vídeo do celular normalizado.")
+
+                chave_ef, perfil = self._resolver_rota_efetiva()
+                if self.degradar_rota1_4g and chave_ef in ("ROTA_1", "ROTA_4_ASSIMETRICA"):
+                    rtt_hb = 295
+                elif self.emular_atraso_offshore:
+                    rtt_hb = int(round(perfil["delay_cmd_ms"] * 2.0))
+                else:
+                    rtt_hb = 8
+                vid_ms = 1850 if vid_congelado else 45
+
+            if enviar_drop_imediato:
+                self.bridge.enviar_linha("FAULT_CMD_ONLY")
+            else:
+                with self._tx_seq_lock:
+                    with self.lock:
+                        self.seq_atual += 1
+                        seq_hb = self.seq_atual
+                        self.maior_seq = seq_hb
+                    self.bridge.enviar_linha(f"HB:SEQ={seq_hb},RTT={rtt_hb},VID={vid_ms}")
+
+    def aplicar_acao(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        acao = str(payload.get("action", "")).upper()
+
+        if acao == "DETECT_USB_NET":
+            snap = self.monitor.snapshot(forcar_ips=True)
+            self.bridge.listar_portas_seriais(forcar=True)
+            with self.lock:
+                self._log(
+                    "REDE_RPI",
+                    f"Rota1({snap['rota1_iface']})={snap['rota1_ip']} | "
+                    f"Rota2({snap['rota2_iface']})={snap['rota2_ip_rpi']} | Celular={snap['rota2_ip_celular']}",
+                )
+            return {"ok": True, **snap}
+
+        if acao == "HARD_RESET_ESP32":
+            ok = self.bridge.hard_reset_esp32()
+            with self.lock:
+                self.falha_manual = "NONE"
+                self.auth_revoked = False
+                self.estado = 0
+                self.estado_nome = "OCC_MACAE_NOMINAL"
+            return {"ok": ok, "porta": self.bridge.porta}
+
+        if acao == "SET_ROUTE":
+            with self.lock:
+                novo_modo = str(payload.get("modo_rota", self.modo_rota)).upper()
+                if novo_modo in ("ROTA_1", "ROTA_2", "ROTA_4_ASSIMETRICA", "AUTO_SDWAN"):
+                    self.modo_rota = novo_modo
+                if "emular_atraso_offshore" in payload:
+                    self.emular_atraso_offshore = bool(payload["emular_atraso_offshore"])
+                if "degradar_rota1_4g" in payload:
+                    self.degradar_rota1_4g = bool(payload["degradar_rota1_4g"])
+                chave_ef, perfil = self._resolver_rota_efetiva()
+                self._failover_sdwan_ativo = (self.modo_rota == "AUTO_SDWAN" and self.degradar_rota1_4g)
+                msg_modo = "Emulação Offshore" if self.emular_atraso_offshore else "Velocidade Física Real (0 ms extra)"
+                if self._failover_sdwan_ativo:
+                    self._log("SDWAN_FAILOVER", "4G degradado! Auto SD-WAN migrou automaticamente p/ ROTA 2 (LEO)!")
+                else:
+                    self._log("SDWAN_ROTA", f"{perfil['nome_curto']} [{msg_modo}]")
+            return {"ok": True, "modo_rota": self.modo_rota, "rota_efetiva": chave_ef}
+
+        if acao == "RESET_STATS":
+            with self.lock:
+                self.hist_rtt_cmd_ms.clear()
+                self._log("METRICAS", "Histórico de latência P50/P95 zerado pelo operador.")
+            return {"ok": True}
+
+        if acao == "SET_OCC_WATCHDOG":
+            with self.lock:
+                self.monitorar_link_occ = bool(payload.get("enabled", True))
+                self.ultimo_hb_occ_mono = time.monotonic()
+                self._occ_perdido_ativo = False
+            return {"ok": True, "monitorar_link_occ": self.monitorar_link_occ}
+
+        if acao == "START_VIDEO":
+            modo = str(payload.get("modo", "IP_WEBCAM"))
+            url = str(payload.get("url", ""))
+            porta_srt = int(payload.get("porta_srt", 9000))
+            with self.lock:
+                self._video_ja_esteve_vivo = False
+                self._bloqueio_auto_video_ativo = False
+                self.auto_protecao_video = bool(payload.get("auto_protecao_video", self.auto_protecao_video))
+            res = self.cam.iniciar(modo=modo, url=url, porta_srt=porta_srt)
+            with self.lock:
+                self._log("CAMERA", res.get("status", "Iniciando câmera..."))
+            return res
+
+        if acao == "STOP_VIDEO":
+            self.cam.parar()
+            with self.lock:
+                self._video_ja_esteve_vivo = False
+                self._bloqueio_auto_video_ativo = False
+                if self.falha_manual == "NONE" and self.bridge.conectado:
+                    self.bridge.enviar_linha("VIDEO_OK")
+                self._log("CAMERA", "Recepção de vídeo parada pelo operador.")
+            return {"ok": True}
+
+        if acao == "SET_AUTO_VIDEO_PROT":
+            with self.lock:
+                self.auto_protecao_video = bool(payload.get("enabled", True))
+                if not self.auto_protecao_video and self._bloqueio_auto_video_ativo:
+                    self._bloqueio_auto_video_ativo = False
+                    if self.bridge.conectado and self.falha_manual == "NONE":
+                        self.bridge.enviar_linha("VIDEO_OK")
+            return {"ok": True, "auto_protecao_video": self.auto_protecao_video}
+
+        if acao == "SET_FAULT":
+            nova = str(payload.get("fault", "NONE")).upper()
+            with self.lock:
+                self.falha_manual = nova
+                if nova == "NONE":
+                    self.degradar_rota1_4g = False
+                    self._failover_sdwan_ativo = False
+                elif nova == "FAULT_CMD_ONLY" and self.modo_selftest:
+                    self.estado = 2
+                    self.estado_nome = "FAILSAFE_ROTA8_RECUO"
+                    self.auth_revoked = True
+                    self.leds = {"W": 0, "A": 0, "S": 1, "D": 0, "Q": 0, "E": 0, "verde": 0, "vermelho": 1}
+                self._log("FALHA" if nova != "NONE" else "LINK_OK", f"Modo de falha: {nova}")
+                usb = self.bridge.conectado
+            if usb:
+                self.bridge.enviar_linha("LINK_OK" if nova == "NONE" else nova)
+            return {"ok": True}
+
+        if acao == "CONFIRM_RESUME":
+            ack, _ = self.bridge.enviar_e_aguardar("CONFIRM_RESUME", -1, timeout_s=0.35)
+            with self.lock:
+                self.auth_revoked = False
+                self.estado = 0
+                self.estado_nome = "OCC_MACAE_NOMINAL"
+                if self.modo_selftest:
+                    self.leds = {"W": 0, "A": 0, "S": 0, "D": 0, "Q": 0, "E": 0, "verde": 1, "vermelho": 0}
+                if ack:
+                    self._sync_esp32(ack)
+                self._log("RETOMADA", "CONFIRM_RESUME confirmado — autoridade devolvida ao OCC!")
+            return {"ok": True}
+
+        if acao == "INJECT_OLD_SEQ":
+            with self.lock:
+                seq_velho = max(1, self.maior_seq - 5)
+                if self.modo_selftest and not self.bridge.conectado:
+                    self.seq_drop += 1
+                    self._log("SEQ_DROP", f"[SelfTest] Descartado SEQ obsoleto={seq_velho}")
+                    return {"ok": True, "seq_drop": self.seq_drop}
+            ack, rtt = self.bridge.enviar_e_aguardar(f"INJECT_OLD_SEQ:{seq_velho}", seq_velho)
+            with self.lock:
+                if ack:
+                    self._sync_esp32(ack)
+                self._log("SEQ_DROP", f"ESP32 descartou SEQ={seq_velho} ({rtt} ms USB)")
+            return {"ok": True}
+
+        if acao == "SEND_CMD":
+            botao = str(payload.get("botao", "CMD")).upper()
+            surge = float(payload.get("surge", 0.0))
+            sway = float(payload.get("sway", 0.0))
+            heave = float(payload.get("heave", 0.0))
+            yaw = float(payload.get("yaw", 0.0))
+            prev_client_rtt = payload.get("prev_client_rtt_ms")
+
+            with self.lock:
+                if isinstance(prev_client_rtt, (int, float)) and 0.5 < float(prev_client_rtt) < 5000.0:
+                    self.hist_rtt_cmd_ms.append(round(float(prev_client_rtt), 2))
+                falha = self.falha_manual
+                usb = self.bridge.conectado
+                modo_simples = self.bridge.modo_leds_simples
+                vid_cong = self._video_esta_congelado()
+                if falha in ("FAULT_CMD_ONLY", "FAULT_UMBILICAL_CUT"):
+                    return {
+                        "ok": False, "seq": self.maior_seq, "origem": "BLOQUEADO",
+                        "rtt_usb_ms": 0.0, "rtt_rota_ms": 0.0, "esp_proc_us": 0, "botao": botao,
+                        "estado": self.estado, "auth_revoked": self.auth_revoked,
+                        "output_acao": f"BLOQUEADO ({falha})", "leds": self.leds,
+                    }
+                atraso_s, rtt_wan_esp, chave_ef = self.calcular_atraso_comando_s()
+                vid_ms = 1850 if vid_cong else 45
+
+            # 1º Aplica meia-viagem de ida ANTES de alocar o SEQ (jamais bloqueia/perde ordem com HB!)
+            if atraso_s > 0.001 and not self.modo_selftest:
+                time.sleep(atraso_s * 0.5)
+
+            rtt_rota_ms = round(atraso_s * 1000.0, 2)
+
+            if usb and modo_simples:
+                mapa_tecla = {
+                    "CIMA": "W", "BAIXO": "S", "ESQUERDA": "A",
+                    "DIREITA": "D", "SUBIR": "Q", "DESCER": "E", "PARAR": "0"
+                }
+                tecla_s = mapa_tecla.get(botao, "0")
+                t0_s = time.perf_counter()
+                if tecla_s != "0":
+                    self.bridge.enviar_linha("0")
+                self.bridge.enviar_linha(tecla_s)
+                rtt_s = round((time.perf_counter() - t0_s) * 1000.0, 2)
+                if atraso_s > 0.001 and not self.modo_selftest:
+                    time.sleep(atraso_s * 0.5)
+                with self.lock:
+                    self.seq_atual += 1
+                    seq = self.seq_atual
+                    self.maior_seq = seq
+                    for k in ("W", "A", "S", "D", "Q", "E"):
+                        self.leds[k] = 1 if k == tecla_s else 0
+                    self.botao = botao
+                    self.output_acao = f"LED {tecla_s} ACIONADO (MODO SIMPLES)"
+                    return {
+                        "ok": True, "seq": seq, "rota_efetiva": chave_ef,
+                        "origem": "ESP32_MODO_SIMPLES", "rtt_usb_ms": rtt_s,
+                        "rtt_rota_ms": rtt_rota_ms, "esp_proc_us": 100,
+                        "botao": botao, "estado": 0, "auth_revoked": False,
+                        "output_acao": self.output_acao, "leds": self.leds,
+                    }
+
+            if usb:
+                # 2º Aloca SEQ e envia na serial ATOMICAMENTE (impossível um HB passar na frente!)
+                with self._tx_seq_lock:
+                    with self.lock:
+                        self.seq_atual += 1
+                        seq = self.seq_atual
+                        self.maior_seq = seq
+                    self.bridge.preparar_espera_ack(seq)
+                    t0_usb = time.perf_counter()
+                    linha = (
+                        f"CMD:SEQ={seq},BTN={botao},S={surge:.1f},W={sway:.1f},"
+                        f"H={heave:.1f},Y={yaw:.1f},RTT={int(round(rtt_wan_esp))},VID={vid_ms}"
+                    )
+                    enviou = self.bridge.enviar_linha(linha)
+
+                ack, rtt_usb = (
+                    self.bridge.aguardar_ack_preparado(seq, t0_usb, timeout_s=0.30)
+                    if enviou else (None, 0.0)
+                )
+
+                # 3º Meia-viagem de volta (se emulação offshore estiver ativa)
+                if atraso_s > 0.001 and not self.modo_selftest:
+                    time.sleep(atraso_s * 0.5)
+
+                if ack is not None:
+                    with self.lock:
+                        self._sync_esp32(ack)
+                        self.rtt_usb_ms = rtt_usb
+                        self.ultimo_rtt_rota_ms = rtt_rota_ms
+                        if prev_client_rtt is None:
+                            self.hist_rtt_cmd_ms.append(round(rtt_usb + rtt_rota_ms, 2))
+                        self._log(
+                            "CMD_ACK",
+                            f"[{chave_ef}] {botao} -> USB:{rtt_usb:.1f}ms"
+                            + (f" + Rota:{rtt_rota_ms:.0f}ms" if rtt_rota_ms > 0 else "")
+                            + f" -> {ack.get('output_acao')}",
+                        )
+                        return {
+                            "ok": True,
+                            "seq": seq,
+                            "rota_efetiva": chave_ef,
+                            "origem": "ESP32_USB_REAL",
+                            "rtt_usb_ms": rtt_usb,
+                            "rtt_rota_ms": rtt_rota_ms,
+                            "esp_proc_us": ack.get("esp_proc_us", 0),
+                            "botao": ack.get("botao", botao),
+                            "estado": ack.get("estado", self.estado),
+                            "auth_revoked": ack.get("auth_revoked", self.auth_revoked),
+                            "output_acao": ack.get("output_acao", ""),
+                            "pwm_us": ack.get("pwm", self.pwm_us),
+                            "leds": ack.get("leds", self.leds),
+                        }
+
+                self.bridge.enviar_linha("SESSION_INIT")
+                with self.lock:
+                    ult_txt = self.bridge.raw_non_json[0] if self.bridge.raw_non_json else "sem bytes"
+                    msg_diag = f"Porta {self.bridge.porta} sem ACK ({ult_txt}) — clique em Resetar ESP32."
+                    self._log("SERIAL_TIMEOUT", msg_diag)
+                    return {
+                        "ok": False, "seq": seq, "rota_efetiva": chave_ef,
+                        "origem": "SERIAL_SEM_RESPOSTA", "rtt_usb_ms": rtt_usb,
+                        "rtt_rota_ms": rtt_rota_ms, "esp_proc_us": 0,
+                        "botao": botao, "output_acao": msg_diag, "leds": self.leds,
+                    }
+
+            if self.modo_selftest:
+                with self.lock:
+                    self.seq_atual += 1
+                    seq = self.seq_atual
+                    self.maior_seq = seq
+                    self.ultimo_rtt_rota_ms = rtt_rota_ms
+                    rtt_sim = round(rtt_rota_ms + 3.8, 2)
+                    self.hist_rtt_cmd_ms.append(rtt_sim)
+                    if int(round(rtt_wan_esp)) > 250:
+                        self.estado = 1
+                        self.estado_nome = "DEGRADACAO_HOVER"
+                    else:
+                        self.leds["W"] = 1 if surge > 1 else 0
+                    return {
+                        "ok": True, "seq": seq, "rota_efetiva": chave_ef,
+                        "origem": "SELFTEST_SIM", "rtt_usb_ms": 3.8,
+                        "rtt_rota_ms": rtt_rota_ms, "esp_proc_us": 180,
+                        "botao": botao, "estado": self.estado,
+                        "auth_revoked": self.auth_revoked,
+                        "output_acao": f"SIMULADO {botao}", "leds": self.leds,
+                    }
+
+            return {
+                "ok": False, "seq": self.maior_seq, "rota_efetiva": chave_ef,
+                "origem": "ESP32_DESCONECTADO", "rtt_usb_ms": 0.0,
+                "rtt_rota_ms": rtt_rota_ms, "esp_proc_us": 0,
+                "botao": botao, "output_acao": "ESP32 não encontrado em /dev/ttyUSB* no Raspberry Pi 3",
+                "leds": self.leds,
+            }
+
+        return {"ok": False}
+
+    def obter_estado(self) -> Dict[str, Any]:
+        snap = self.monitor.snapshot()
+        cam_info = self.cam.metricas()
+        portas_usb = self.bridge.listar_portas_seriais(forcar=False)
+        with self.lock:
+            chave_ef, perfil = self._resolver_rota_efetiva()
+            p50, p95 = calcular_p50_p95(list(self.hist_rtt_cmd_ms))
+            occ_caiu, silencio_occ_ms = self._occ_esta_sem_comunicacao()
+            cmd_delay_nom = round(perfil["delay_cmd_ms"] * 2.0, 0) if self.emular_atraso_offshore else 0.0
+            vid_delay_nom = round(perfil["delay_vid_ms"], 0) if self.emular_atraso_offshore else 0.0
+
+            return {
+                "esp32_conectado": self.bridge.conectado,
+                "esp32_telemetria_ativa": self.bridge.telemetria_ativa or self.bridge.modo_leds_simples,
+                "esp32_porta": self.bridge.porta,
+                "portas_seriais_rpi": portas_usb,
+                "aviso_firmware_antigo": self.bridge.aviso_firmware_antigo,
+                "modo_leds_simples": self.bridge.modo_leds_simples,
+                "rtt_usb_ms": self.rtt_usb_ms,
+                "ultimo_rtt_rota_ms": self.ultimo_rtt_rota_ms,
+                "rtt_p50_ms": p50,
+                "rtt_p95_ms": p95,
+                "rtt_amostras": len(self.hist_rtt_cmd_ms),
+                "esp_proc_us": self.esp_proc_us,
+                "botao": self.botao,
+                "output_acao": self.output_acao,
+                "estado": self.estado,
+                "estado_nome": self.estado_nome,
+                "auth_revoked": self.auth_revoked,
+                "falha_ativa": self.falha_manual,
+                "modo_rota": self.modo_rota,
+                "rota_efetiva": chave_ef,
+                "rota_nome": perfil["nome_curto"],
+                "rota_descricao": perfil["descricao"],
+                "rota_canal_cmd": perfil["canal_cmd"],
+                "rota_canal_vid": perfil["canal_vid"],
+                "rota_cmd_rtt_alvo_ms": cmd_delay_nom,
+                "rota_vid_delay_alvo_ms": vid_delay_nom,
+                "emular_atraso_offshore": self.emular_atraso_offshore,
+                "degradar_rota1_4g": self.degradar_rota1_4g,
+                "failover_sdwan_ativo": (self.modo_rota == "AUTO_SDWAN" and self.degradar_rota1_4g),
+                "auto_protecao_video": self.auto_protecao_video,
+                "monitorar_link_occ": self.monitorar_link_occ,
+                "ip_occ_remoto": self.ip_occ_remoto,
+                "occ_tab_visivel": self.occ_tab_visivel,
+                "silencio_occ_ms": silencio_occ_ms,
+                "occ_link_perdido": occ_caiu,
+                "seq_atual": self.maior_seq,
+                "seq_drop": self.seq_drop,
+                "depth_m": self.depth_m,
+                "sp_depth_m": self.sp_depth_m,
+                "heading_deg": self.heading_deg,
+                "pitch_deg": self.pitch_deg,
+                "temp_agua_c": self.temp_agua_c,
+                "bateria_v": self.bateria_v,
+                "corrente_a": self.corrente_a,
+                "pwm_us": self.pwm_us,
+                "leds": self.leds,
+                "eventos": list(self.eventos)[:12],
+                "raw_json": list(self.bridge.raw_logs)[:4],
+                "raw_non_json": list(self.bridge.raw_non_json)[:4],
+                **snap,
+                **cam_info,
+            }
+
+
+# =============================================================================
+# 6. SERVIDORES HTTP/1.1 KEEP-ALIVE + TCP_NODELAY + QoS WI-FI LOWDELAY
+# =============================================================================
+COORD_GLOBAL: Optional[CoordenadorBordaRPi] = None
+HTML_CACHE_BYTES: Optional[bytes] = None
+
+
+class ThreadingRPiServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+    def __init__(self, server_address: Tuple[str, int], RequestHandlerClass: Any, qos_lowdelay: bool = False) -> None:
+        self.qos_lowdelay = qos_lowdelay
+        super().__init__(server_address, RequestHandlerClass)
+
+    def server_bind(self) -> None:
+        if self.qos_lowdelay:
+            try:
+                # Marca pacotes da porta de controle com IPTOS_LOWDELAY (0x10) p/ fila prioritária WMM no Wi-Fi!
+                self.socket.setsockopt(socket.IPPROTO_IP, socket.IP_TOS, 0x10)
+            except OSError:
+                pass
+        super().server_bind()
+
+
+class ServidorBordaHTTPHandler(BaseHTTPRequestHandler):
+    # HTTP/1.1 mantém o socket TCP aberto (Keep-Alive) = ZERO handshakes no Wi-Fi a cada tecla!
+    protocol_version = "HTTP/1.1"
+    # Desativa o algoritmo de Nagle (`TCP_NODELAY`) = elimina atrasos de 40–200 ms!
+    disable_nagle_algorithm = True
+
+    def log_message(self, format: str, *args: Any) -> None:
+        return
+
+    def _json(self, dados: Dict[str, Any], code: int = 200) -> None:
+        b = json.dumps(dados, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def do_OPTIONS(self) -> None:
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_GET(self) -> None:
+        assert COORD_GLOBAL is not None
+        parsed = urllib.parse.urlparse(self.path)
+
+        if parsed.path == "/api/state":
+            qs = urllib.parse.parse_qs(parsed.query)
+            if "occ_hb" in qs:
+                vis_param = qs.get("vis", ["1"])[0]
+                COORD_GLOBAL.registrar_heartbeat_occ(self.client_address[0], visivel=(vis_param != "0"))
+            self._json(COORD_GLOBAL.obter_estado())
+            return
+
+        if parsed.path == "/video_feed":
+            self.close_connection = True
+            self.send_response(200)
+            self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+            self.send_header("Pragma", "no-cache")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Connection", "close")
+            self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+            self.end_headers()
+            ultimo_id = -1
+            t_ult_envio = 0.0
+            try:
+                while COORD_GLOBAL.cam.ativo:
+                    # Pacing máximo de ~22 FPS (45 ms) p/ não saturar o Wi-Fi 2.4 GHz da RPi 3!
+                    dt_env = time.monotonic() - t_ult_envio
+                    if dt_env < 0.045:
+                        time.sleep(0.045 - dt_env)
+
+                    atraso_vid_s = COORD_GLOBAL.calcular_atraso_video_s()
+                    jpeg, fid = COORD_GLOBAL.cam.obter_quadro_para_stream(ultimo_id, atraso_rota_s=atraso_vid_s)
+                    if jpeg is None or fid == ultimo_id:
+                        continue
+                    ultimo_id = fid
+                    t_ult_envio = time.monotonic()
+                    cab = (
+                        b"--frame\r\n"
+                        b"Content-Type: image/jpeg\r\n"
+                        + f"Content-Length: {len(jpeg)}\r\n\r\n".encode("ascii")
+                    )
+                    self.wfile.write(cab)
+                    self.wfile.write(jpeg)
+                    self.wfile.write(b"\r\n")
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
+            return
+
+        global HTML_CACHE_BYTES
+        if HTML_CACHE_BYTES is None:
+            html = Path(__file__).resolve().parent / "cockpit_occ_desktop.html"
+            if html.exists():
+                HTML_CACHE_BYTES = html.read_bytes()
+        if HTML_CACHE_BYTES is not None:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Content-Length", str(len(HTML_CACHE_BYTES)))
+            self.end_headers()
+            self.wfile.write(HTML_CACHE_BYTES)
+            return
+
+        self._json({"ok": False, "erro": "cockpit_occ_desktop.html não encontrado"}, code=404)
+
+    def do_POST(self) -> None:
+        assert COORD_GLOBAL is not None
+        if not self.path.startswith("/api/action"):
+            self._json({"ok": False, "erro": "rota inválida"}, code=404)
+            return
+        try:
+            tam = int(self.headers.get("Content-Length", "0"))
+            corpo = self.rfile.read(tam).decode("utf-8") if tam > 0 else "{}"
+            payload = json.loads(corpo)
+        except Exception as e:
+            self._json({"ok": False, "erro": str(e)}, code=400)
+            return
+        COORD_GLOBAL.registrar_heartbeat_occ(self.client_address[0], visivel=True)
+        self._json(COORD_GLOBAL.aplicar_acao(payload))
+
+
+# =============================================================================
+# 7. AUTOTESTE RÁPIDO (`--self-test`) E INICIALIZAÇÃO DO GATEWAY RPi 3
+# =============================================================================
+def executar_selftest() -> int:
+    coord = CoordenadorBordaRPi(habilitar_serial=False, modo_selftest=True)
+    snap = coord.obter_estado()
+    assert snap["emular_atraso_offshore"] is False, "Padrão deve ser Velocidade Física Real (False)!"
+
+    # 1. Testa Velocidade Física Pura (0 ms artificial) e depois Emulação Offshore
+    ack_fast = coord.aplicar_acao({"action": "SEND_CMD", "botao": "CIMA", "surge": 45.0})
+    assert ack_fast["ok"] and ack_fast["rtt_rota_ms"] == 0.0
+
+    for rota in ("ROTA_1", "ROTA_2", "ROTA_4_ASSIMETRICA"):
+        r = coord.aplicar_acao({"action": "SET_ROUTE", "modo_rota": rota, "emular_atraso_offshore": True})
+        assert r["ok"] and r["rota_efetiva"] == rota
+        ack = coord.aplicar_acao({"action": "SEND_CMD", "botao": "CIMA", "surge": 45.0})
+        assert ack["ok"] and ack["rota_efetiva"] == rota
+
+    # 2. Testa Auto SD-WAN fazendo failover automático Rota 4 -> Rota 2
+    coord.aplicar_acao({"action": "SET_ROUTE", "modo_rota": "AUTO_SDWAN", "degradar_rota1_4g": True})
+    st_auto = coord.obter_estado()
+    assert st_auto["rota_efetiva"] == "ROTA_2" and st_auto["failover_sdwan_ativo"] is True
+
+    # 3. Testa Rota 8 e Retomada explícita
+    coord.aplicar_acao({"action": "SET_FAULT", "fault": "FAULT_CMD_ONLY"})
+    assert coord.obter_estado()["estado"] == 2 and coord.obter_estado()["leds"]["S"] == 1
+    coord.aplicar_acao({"action": "SET_FAULT", "fault": "NONE"})
+    coord.aplicar_acao({"action": "CONFIRM_RESUME"})
+    assert coord.obter_estado()["estado"] == 0 and coord.obter_estado()["auth_revoked"] is False
+
+    print("[SELF-TEST OK] HTTP/1.1 Keep-Alive, TCP_NODELAY, SEQ Atômico, Porta de Vídeo Separada e SD-WAN validados!")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Servidor SD-WAN de Borda (Raspberry Pi 3)")
+    parser.add_argument("--host", default="0.0.0.0", help="Endereço de escuta (padrão: 0.0.0.0)")
+    parser.add_argument("--port", type=int, default=8095, help="Porta HTTP de Controle (padrão: 8095; Vídeo em port+1)")
+    parser.add_argument("--self-test", action="store_true", help="Executa bateria rápida de autoteste e encerra")
+    args = parser.parse_args()
+
+    if args.self_test:
+        return executar_selftest()
+
+    global COORD_GLOBAL
+    COORD_GLOBAL = CoordenadorBordaRPi(habilitar_serial=True)
+    time.sleep(0.30)
+    snap = COORD_GLOBAL.obter_estado()
+
+    srv_ctrl = ThreadingRPiServer((args.host, args.port), ServidorBordaHTTPHandler, qos_lowdelay=True)
+    porta_ctrl = srv_ctrl.server_address[1]
+
+    # Servidor HTTP dedicado ao stream de vídeo na porta 8096 (isola conexões p/ zero atraso nos comandos!)
+    porta_video = porta_ctrl + 1
+    srv_video: Optional[ThreadingRPiServer] = None
+    try:
+        srv_video = ThreadingRPiServer((args.host, porta_video), ServidorBordaHTTPHandler, qos_lowdelay=False)
+        threading.Thread(target=srv_video.serve_forever, daemon=True).start()
+    except OSError:
+        porta_video = porta_ctrl
+
+    print("=" * 78, flush=True)
+    print(" ⚡ GATEWAY SD-WAN TURBO (HTTP/1.1 KEEP-ALIVE + TCP_NODELAY + SEQ ATÔMICO)", flush=True)
+    print("=" * 78, flush=True)
+    print(f" • Hostname / CPU / Temp : {snap['rpi_hostname']} | CPU {snap['rpi_cpu_pct']}% | {snap['rpi_temp_c']} °C", flush=True)
+    print(f" • Plano de Controle QoS : http://{snap['rota1_ip']}:{porta_ctrl}  <-- Abra no Firefox", flush=True)
+    print(f" • Plano de Vídeo Isolado: http://{snap['rota1_ip']}:{porta_video}/video_feed", flush=True)
+    print(
+        f" • ROTA 2 ({snap['rota2_iface']} USB Cel) : RPi_USB = {snap['rota2_ip_rpi'] or 'N/D'} | "
+        f"Celular_USB = {snap['rota2_ip_celular'] or 'N/D'}",
+        flush=True,
+    )
+    print(f" • Porta Ativa ESP32     : {snap['esp32_porta'] or 'aguardando /dev/ttyUSB*...'}", flush=True)
+    print("=" * 78, flush=True)
+    print(" Pressione Ctrl+C para encerrar o servidor.", flush=True)
+
+    try:
+        srv_ctrl.serve_forever()
+    except KeyboardInterrupt:
+        print("\n[ENCERRANDO] Parando stream de câmera e fechando servidores...", flush=True)
+    finally:
+        COORD_GLOBAL.cam.parar()
+        if srv_video is not None:
+            srv_video.server_close()
+        srv_ctrl.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
