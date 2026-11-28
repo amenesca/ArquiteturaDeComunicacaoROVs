@@ -11,19 +11,19 @@ Conforme definido na Seção 7.6 (p. 36), o ensaio coleta séries de $N = 250$ c
 
 | Arquitetura | Rota | Downlink ($\downarrow$ Cmd) | Uplink ($\uparrow$ Vídeo) | RTT Mediana (P50) | RTT P95 | Idade Cmd P50 | Idade Cmd P95 | Idade Imagem P50 | Idade Imagem P95 | CPU RPi4 Real | Cumpre $\le 100\text{ ms}$ (Cmd P95)? |
 | :--- | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| Opção 1 | Rota 1 | WAN1_LTE | WAN1_LTE | 60.78 ms | **74.73 ms** | 32.14 ms | **39.20 ms** | 48.59 ms | **56.68 ms** | 8.41% | ✅ Sim |
-| Opção 1 | Rota 2 | WAN2_LEO | WAN2_LEO | 115.15 ms | **148.92 ms** | 56.56 ms | **72.39 ms** | 79.35 ms | **95.54 ms** | 7.44% | ✅ Sim |
+| Opção 1 | Rota 1 | WAN1_LTE | WAN1_LTE | 60.78 ms | **74.73 ms** | 32.14 ms | **39.20 ms** | 48.59 ms | **56.68 ms** | 8.24% | ✅ Sim |
+| Opção 1 | Rota 2 | WAN2_LEO | WAN2_LEO | 115.15 ms | **148.92 ms** | 56.56 ms | **72.39 ms** | 79.35 ms | **95.54 ms** | 7.27% | ✅ Sim |
 | Opção 1 | Rota 3 | WAN2_LEO+WAN1_LTE | WAN1_LTE+WAN2_LEO | 146.21 ms | **186.79 ms** | 72.27 ms | **92.08 ms** | 94.25 ms | **116.14 ms** | 7.31% | ✅ Sim |
 | Opção 1 | Rota 4 | WAN1_LTE (Fibra+4G) | WAN2_LEO (Starlink) | 131.17 ms | **153.82 ms** | 42.37 ms | **53.75 ms** | 109.53 ms | **122.33 ms** | 7.39% | ✅ Sim |
 | Opção 1 | Rota 5 | WAN2_LEO (Starlink) | WAN1_LTE (4G+Fibra) | 132.14 ms | **162.73 ms** | 87.20 ms | **101.66 ms** | 64.81 ms | **81.73 ms** | 7.40% | ⚠️ Contingência |
-| Opção 1 | Rota 6-Fibra | FIBRA_FPSO | FIBRA_FPSO | 40.06 ms | **49.59 ms** | 21.77 ms | **26.22 ms** | 38.76 ms | **44.45 ms** | 32.45% | ✅ Sim |
+| Opção 1 | Rota 6-Fibra | FIBRA_FPSO | FIBRA_FPSO | 40.06 ms | **49.59 ms** | 21.77 ms | **26.22 ms** | 38.76 ms | **44.45 ms** | 7.45% | ✅ Sim |
 | Opção 1 | Rota 6-LEO | WAN2_LEO_FPSO | WAN2_LEO_FPSO | 125.73 ms | **156.86 ms** | 62.72 ms | **79.48 ms** | 83.65 ms | **102.22 ms** | 7.36% | ✅ Sim |
 | Opção 1 | Rota 7 | WAN1_COSTEIRO | WAN1_COSTEIRO | 75.50 ms | **93.23 ms** | 37.23 ms | **45.14 ms** | 59.11 ms | **69.49 ms** | 6.46% | ✅ Sim |
 | Opção 2B | Rota 1 | WAN1_LTE | WAN1_LTE | 55.03 ms | **65.59 ms** | 28.97 ms | **34.26 ms** | 44.21 ms | **49.69 ms** | 7.10% | ✅ Sim |
 | Opção 2B | Rota 2 | WAN2_LEO | WAN2_LEO | 92.79 ms | **107.03 ms** | 46.07 ms | **55.60 ms** | 64.98 ms | **75.24 ms** | 6.36% | ✅ Sim |
 | Opção 2B | Rota 3 | WAN2_LEO+WAN1_LTE | WAN1_LTE+WAN2_LEO | 140.44 ms | **165.14 ms** | 69.03 ms | **82.12 ms** | 89.81 ms | **101.80 ms** | 6.52% | ✅ Sim |
-| Opção 2B | Rota 4 | WAN1_LTE (Fibra+4G) | WAN2_LEO (Starlink) | 113.88 ms | **127.73 ms** | 39.36 ms | **47.05 ms** | 92.58 ms | **101.35 ms** | 6.25% | ✅ Sim |
-| Opção 2B | Rota 5 | WAN2_LEO (Starlink) | WAN1_LTE (4G+Fibra) | 114.57 ms | **143.10 ms** | 73.75 ms | **87.27 ms** | 59.97 ms | **74.66 ms** | 7.03% | ✅ Sim |
+| Opção 2B | Rota 4 | WAN1_LTE (Fibra+4G) | WAN2_LEO (Starlink) | 113.88 ms | **127.73 ms** | 39.36 ms | **47.05 ms** | 92.58 ms | **101.35 ms** | 18.75% | ✅ Sim |
+| Opção 2B | Rota 5 | WAN2_LEO (Starlink) | WAN1_LTE (4G+Fibra) | 114.57 ms | **143.10 ms** | 73.75 ms | **87.27 ms** | 59.97 ms | **74.66 ms** | 19.53% | ✅ Sim |
 | Opção 2B | Rota 6-Fibra | FIBRA_FPSO | FIBRA_FPSO | 38.12 ms | **43.03 ms** | 20.53 ms | **23.71 ms** | 35.58 ms | **38.60 ms** | 7.09% | ✅ Sim |
 | Opção 2B | Rota 6-LEO | WAN2_LEO_FPSO | WAN2_LEO_FPSO | 124.70 ms | **152.67 ms** | 61.12 ms | **74.99 ms** | 81.64 ms | **95.03 ms** | 7.13% | ✅ Sim |
 | Opção 2B | Rota 7 | WAN1_COSTEIRO | WAN1_COSTEIRO | 75.65 ms | **89.33 ms** | 37.01 ms | **44.51 ms** | 56.70 ms | **64.86 ms** | 7.13% | ✅ Sim |

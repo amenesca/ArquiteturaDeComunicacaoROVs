@@ -1,87 +1,45 @@
-# Guia de Montagem e Execução da Bancada Física — Etapa 2 Presencial (HACKIES 2026 · Desafio 1)
+# Guia da Bancada HIL Sem Motores/Sensores Físicos — Etapa 2 (HACKIES 2026 · Desafio 1)
 
-Este diretório contém a implementação completa de **Hardware-in-the-Loop (HIL)** construída especificamente para a **Etapa 2 Presencial (03/12/2026 no IFF Campus Macaé — peso de 60% na Nota Final)**.
+Este diretório contém a implementação **Hardware-in-the-Loop (HIL)** para a **Etapa 2 Presencial (03/12/2026)**:
 
-Toda a suíte foi desenhada para executar em **Raspberry Pi 4 + ESP32 + 2 Celulares (Multi-WAN) + Sensores**, cumprindo 100% do que foi prometido pela equipe na **Seção 6 (Tabela 5, p. 23)** e na **Seção 7.6 (Tabela 14, p. 36)** do Relatório Final submetido na Etapa 1.
+**Fluxo real de ponta a ponta:**
+`PC (Cockpit HTML)` $\rightarrow$ `Celular (Wi-Fi / 4G)` $\rightarrow$ `Raspberry Pi 4 (Gateway)` $\rightarrow$ `USB Serial` $\rightarrow$ `ESP32 (Simulador de Motores + Sensores Fictícios)` $\rightarrow$ `USB Serial` $\rightarrow$ `Raspberry Pi 4` $\rightarrow$ `Celular` $\rightarrow$ `PC (calcula o Tempo Real de Ida e Volta)`
 
 ---
 
-## 1. Estrutura dos Arquivos Gerados
+## 1. Arquivos em `poc_etapa2_bancada`
 
-| Arquivo | Papel na Bancada da Etapa 2 |
+| Arquivo | Papel na Bancada |
 | :--- | :--- |
-| [esp32_rov_bancada_hil.ino](esp32_rov_bancada_hil/esp32_rov_bancada_hil.ino) | Firmware Arduino IDE para o **ESP32 (ROV Submarino)**: lê IMU `MPU6050` (I2C) + potenciômetro/sensor de profundidade (com fallback hidrodinâmico automático), valida pacotes contra *replay* (`SEQ`), executa a máquina de estados de 5 níveis e exige confirmação explícita (`CONFIRM_RESUME`) após disparo do Watchdog de $1,50\text{ s}$. |
-| [configurar_rede_netem_qos.sh](configurar_rede_netem_qos.sh) | Script Linux (`tc netem` + `htb`/`fq_codel` + `iptables DSCP 46 EF`) para o **Raspberry Pi 4**: transforma dois celulares (`wlan0` Wi-Fi Hotspot + `usb0` USB Tethering) em um emulador determinístico das Rotas 1 a 5 (incluindo a **Rota 4 Assimétrica**). |
-| [rpi_gateway_borda.py](rpi_gateway_borda.py) | Gateway SD-WAN e Servidor HTTP/JSON (`porta 8080`) no **Raspberry Pi 4**: comunica-se via USB/Serial com o ESP32, mede **Idade do Comando ($\downarrow$)** e **Idade da Imagem ($\uparrow$)** separadamente, calcula **Mediana (P50)** e **Percentil 95 (P95)**, lê carga real de CPU (`/proc/stat`) e injeta os 4 modos de falha da Tabela 5. |
-| [cockpit_ao_vivo.html](cockpit_ao_vivo.html) | **Cockpit Ao Vivo do Operador (OCC Macaé)**: funciona tanto conectado ao Raspberry Pi (`http://localhost:8080`) quanto aberto diretamente no navegador (`file://`). Inclui cronômetro visual de milissegundos + visualização de webcam para medição de latência *glass-to-glass*, botões dos 4 modos de falha e botão de **Confirmação Explícita de Retomada**. |
-| [ensaios_etapa2_avaliacao.py](ensaios_etapa2_avaliacao.py) | Gerador automatizado de evidências da Etapa 2: executa $N=250$ ciclos por rota e a simulação temporal a $50\text{ Hz}$ dos 4 modos de falha, gerando CSVs, gráficos PNG e o relatório técnico em `resultados_etapa2/`. |
+| [esp32_rov_bancada_hil.ino](esp32_rov_bancada_hil/esp32_rov_bancada_hil.ino) | **Firmware Virtual do ROV no ESP32 (sem necessidade de motores ou sensores físicos):** recebe os botões enviados pela Raspberry Pi (`CIMA`, `BAIXO`, `ESQUERDA`, `DIREITA`, `SUBIR`, `DESCER`, `PARAR`), aplica o filtro Anti-Replay (`SEQ`) e a Máquina de Estados de 5 estágios (Tabela 5), simula os PWMs virtuais dos propulsores e gera leituras fictícias coerentes de profundidade, rumo, pitch, temperatura da água, tensão da bateria e corrente elétrica, cuspindo tudo em JSON na Serial junto com `seq_echo` e `esp_proc_us`. |
+| [rpi_gateway_borda.py](rpi_gateway_borda.py) | **Gateway na Raspberry Pi 4 + Ponte USB Serial Real:** conecta-se automaticamente ao ESP32 em `/dev/ttyUSB*` ou `/dev/ttyACM*`, envia os comandos vindos da rede para o ESP32, aguarda o `CMD_ACK` real do microcontrolador medindo a latência do trecho USB (`rtt_usb_esp32_ms`), mantém heartbeat a $10\text{ Hz}$ e devolve tudo para o navegador do PC. |
+| [cockpit_ao_vivo.html](cockpit_ao_vivo.html) | **Interface no Computador (OCC Macaé):** possui botões direcionais (e atalhos de teclado `W/A/S/D`, `Setas`, `Q/E` e `Espaço`), mede o **Tempo Real de Ida e Volta** em milissegundos entre o clique no PC e o retorno da resposta do ESP32, exibe o output calculado pelo ESP32 e as leituras fictícias dos sensores. |
+| [configurar_rede_netem_qos.sh](configurar_rede_netem_qos.sh) | Emulador `tc netem` + `DSCP 46` no Linux para aplicar latências de Rotas 1 a 5 nos dois celulares (`wlan0` / `usb0`). |
+| [ensaios_etapa2_avaliacao.py](ensaios_etapa2_avaliacao.py) | Script automatizado que gera relatórios CSV/Markdown e gráficos P50/P95 em `resultados_etapa2/`. |
 
 ---
 
-## 2. Diagrama de Ligação Física (Pinagem ESP32 $\leftrightarrow$ Sensores $\leftrightarrow$ Raspberry Pi 4)
+## 2. Como Gravar e Testar o ESP32 Passo a Passo
 
-```mermaid
-flowchart LR
-    subgraph OCC["Notebook OCC Macaé"]
-        HTML["cockpit_ao_vivo.html\n(Painel + Cronômetro ms)"]
-    end
+### Passo 1 — Gravar o firmware no ESP32 (pelo script já configurado no PC)
+Com o ESP32 conectado via cabo USB de dados:
 
-    subgraph WAN["2 Celulares (Multi-WAN)"]
-        CEL1["Celular 1 (wlan0)\n5G/LTE -> Comando (Downlink)"]
-        CEL2["Celular 2 (usb0)\nEmula LEO -> Vídeo (Uplink)"]
-    end
-
-    subgraph RPI["Raspberry Pi 4 (Superfície + Rota 8)"]
-        GW["rpi_gateway_borda.py\n+ configurar_rede_netem_qos.sh"]
-        CAM["Webcam USB / Câmera\n(Apontada p/ Cronômetro)"]
-    end
-
-    subgraph ESP["ESP32 (ROV Submarino - Umbilical USB/UART)"]
-        FW["esp32_rov_bancada_hil.ino"]
-        IMU["Sensor IMU MPU6050\nSDA=GPIO21 | SCL=GPIO22"]
-        POT["Potenciômetro Profundidade\nADC=GPIO34"]
-        LEDS["LEDs / ESCs Propulsores\nGPIO 25, 26, 27"]
-    end
-
-    HTML <-->|"Wi-Fi Hotspot"| CEL1
-    HTML <-->|"Tethering USB"| CEL2
-    CEL1 <--> GW
-    CEL2 <--> GW
-    CAM --> GW
-    GW <-->|"Cabo USB Serial 115200 bps"| FW
-    IMU --> FW
-    POT --> FW
-    FW --> LEDS
-```
-
-### Tabela Rápida de Pinos do ESP32 (Opcional — funciona mesmo sem sensores plugados)
-- **MPU6050 (I2C):** `VCC -> 3V3`, `GND -> GND`, `SDA -> GPIO 21`, `SCL -> GPIO 22` *(se desconectado, o firmware ativa automaticamente o modelo hidrodinâmico embarcado)*.
-- **Sensor de Pressão / Potenciômetro (Profundidade):** cursor central no `GPIO 34` *(se deixado aberto, o firmware usa a malha virtual interna)*.
-- **Saídas PWM / LEDs de Status:** `GPIO 2` (LED de Failsafe Rota 8), `GPIO 25` (Propulsor Bombordo), `GPIO 26` (Propulsor Boreste), `GPIO 27` (Propulsor Vertical Heave).
-
----
-
-## 3. Como Executar Agora (Passo a Passo)
-
-### Passo 1 — Gerar todos os relatórios, estatísticas P50/P95 e gráficos da Etapa 2
 ```bash
-python3 poc_etapa2_bancada/ensaios_etapa2_avaliacao.py
+bash CodigosTestes/upload_e_monitor.sh poc_etapa2_bancada/esp32_rov_bancada_hil --monitor
 ```
 
-### Passo 2 — Rodar o auto-teste rápido do Gateway e da Máquina de Estados (Tabela 5)
-```bash
-python3 poc_etapa2_bancada/rpi_gateway_borda.py --self-test
-```
+> **Dica para estudar só o ESP32 antes de ligar na Raspberry Pi:**
+> No Monitor Serial (`115200 bps`, final de linha `Newline`), você pode digitar diretamente `CIMA`, `BAIXO`, `ESQ`, `DIR`, `SUBIR`, `DESCER`, `PARAR`, `DROP` (dispara Failsafe em `1,50 s`), `LINK_OK` e `RETOMAR` para ver o JSON e o LED azul da placa (`GPIO 2`) reagirem na hora.
 
-### Passo 3 — Iniciar o Servidor Ao Vivo da Bancada e abrir o Cockpit Interativo
-```bash
-python3 poc_etapa2_bancada/rpi_gateway_borda.py --port 8080
-```
-Em seguida, abra `http://localhost:8080` no navegador (ou abra diretamente o arquivo `poc_etapa2_bancada/cockpit_ao_vivo.html` com duplo-clique).
-
-### Passo 4 — (No Raspberry Pi 4 com Linux) Ativar a modelagem de tráfego `tc netem` + QoS `DSCP 46`
-```bash
-sudo bash poc_etapa2_bancada/configurar_rede_netem_qos.sh status
-sudo bash poc_etapa2_bancada/configurar_rede_netem_qos.sh rota4 wlan0 usb0
-```
-*(Em qualquer PC sem permissão root, adicione `--dry-run` ao final para inspecionar os comandos exatos do kernel Linux).*
+### Passo 2 — Rodar a bancada completa com o Raspberry Pi (ou direto no PC para teste)
+1. Inicie o gateway na Raspberry Pi (ou no PC conectado ao ESP32):
+   ```bash
+   python3 poc_etapa2_bancada/rpi_gateway_borda.py --port 8080
+   ```
+2. Pelo celular conectado à mesma rede/hotspot da Raspberry Pi, abra no navegador do computador:
+   `http://<IP_DA_RASPBERRY>:8080` *(ou `http://localhost:8080` se estiver rodando tudo no mesmo PC)*.
+3. Confirme que o selo no topo ficou verde: **`ESP32 USB CONECTADO (/dev/ttyUSB0)`**.
+4. Pressione **⬆️ Cima / Frente** (ou a tecla `W` / seta pra cima) e observe:
+   - O tempo real de **Ida e Volta (PC ↔ Celular ↔ RPi ↔ ESP32 ↔ PC)** em milissegundos;
+   - O tempo apenas do cabo **USB (`RPi ↔ ESP32`)** e o processamento em **microssegundos (`esp_proc_us`)** dentro do ESP32;
+   - A resposta exata cuspida pelo ESP32 (`AVANCANDO PARA FRENTE (+45%)`), os PWMs (`1680 us`), o aumento da **Corrente Virtual (A)** e a inclinação **Pitch** reagindo!

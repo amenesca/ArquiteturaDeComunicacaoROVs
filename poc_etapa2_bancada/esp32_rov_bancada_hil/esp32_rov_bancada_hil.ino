@@ -1,497 +1,625 @@
 /*
  * =============================================================================
  * HACKIES 2026 · DESAFIO 1 (D01) — BRS ROBÓTICA SUBMARINA
- * Firmware de Bancada Hardware-in-the-Loop (HIL) p/ Etapa 2 Presencial (ESP32)
+ * Firmware Didático de Bancada HIL Sem Motores/Sensores Físicos (ESP32)
  * Arquivo: poc_etapa2_bancada/esp32_rov_bancada_hil/esp32_rov_bancada_hil.ino
  * =============================================================================
  *
- * OBJETIVO NA DEMONSTRAÇÃO PRESENCIAL (ETAPA 2 — PITCH DE 5 MINUTOS):
- *   Implementar no ESP32 a camada física embarcada do ROV cumprindo
- *   integralmente a Seção 6 (Tabela 5: Sequência de proteção e recuperação) e
- *   a Seção 7.6 (Tabela 14: Ensaios de falha unilateral, total e retomada) do
- *   Relatório Final Revisado:
+ * VISÃO GERAL — COMO FUNCIONA O FLUXO COMPLETO NA BANCADA:
  *
- *   1. Leitura Híbrida de Sensores Reais + Fallback Hidrodinâmico Automático:
- *      - Barramento I2C (SDA=21, SCL=22): detecta automaticamente IMU MPU6050
- *        (0x68) para Proa/Inclinação e BMP280/MS5837 (0x76/0x77) para Pressão.
- *      - Entrada Analógica (GPIO 34): permite usar um potenciômetro na bancada
- *        para simular variações manuais de profundidade/correnteza ao vivo.
- *      - Se nenhum sensor físico estiver plugado no momento do teste, usa o
- *        modelo hidrodinâmico interno sem travar a execução.
+ *   [PC / Cockpit HTML] ──(Wi-Fi / Celular)──> [Raspberry Pi 4] ──(USB)──> [ESP32]
+ *          ▲                                                                   │
+ *          └────────────(Tempo de Ida e Volta calculado no PC)─────────────────┘
  *
- *   2. Validação Estrita de Sequência e Idade do Comando (Anti-Replay):
- *      - Cada pacote carrega número de sequência (`SEQ`) e timestamp (`TS`).
- *      - Comandos antigos ou fora de ordem (`SEQ <= ultimoSeqValido`) são
- *        descartados imediatamente e contabilizados na telemetria.
- *
- *   3. Máquina de Estados de 5 Estágios (Tabela 5 do Relatório Final, p. 23):
- *      - ESTÁGIO 0 (SUPERVISAO_NORMAL) : Sem_HB < 500 ms e RTT <= 250 ms
- *                                        -> Executa comandos remotos do OCC.
- *      - ESTÁGIO 1 (DEGRADACAO_HOVER)  : 500 ms <= Sem_HB < 1500 ms ou RTT > 250 ms
- *                                        -> Congela avanço e mantém Auto-Depth/Heading.
- *      - ESTÁGIO 2 (PERDA_CMD_RECUO)   : Sem_HB >= 1500 ms (t_watchdog = 1,50 s)
- *                                        -> Retira autoridade remota, invalida
- *                                           comandos pendentes e executa recuo
- *                                           autônomo seguro (-35% por 4,5 s).
- *      - ESTÁGIO 3 (PROTECAO_LOCAL_R8) : Sem_HB >= 15000 ms ou queda do umbilical
- *                                        -> Mantém proteção local / aceita
- *                                           Console Local de Superfície (Rota 8).
- *      - ESTÁGIO 4 (AGUARDANDO_RETOMADA): Link WAN restabelecido e estável por
- *                                         >= 3,0 s, MAS os propulsores permanecem
- *                                         travados em proteção local até receber
- *                                         o comando explícito `CONFIRM_RESUME`
- *                                         do operador no OCC!
+ * COMO NÃO HÁ MOTORES NEM SENSORES FÍSICOS PLUGADOS, O ESP32 FAZ 4 TAREFAS:
+ *   1. RECEBE comandos vindos pela USB Serial (ex.: botão CIMA / BAIXO / PARAR)
+ *      ou digitados direto no Monitor Serial da Arduino IDE (115200 bps).
+ *   2. VALIDA segurança e sequência (Anti-Replay por número `SEQ`):
+ *      - Descarta pacotes repetidos ou fora de ordem (`SEQ <= ultimoSeqAceito`).
+ *      - Executa a Máquina de Estados de Proteção (Tabela 5 do Relatório Final):
+ *          Estado 0: Operação Remota Normal (OCC Macaé no controle)
+ *          Estado 1: Degradação / Vídeo congelado (trava avanço, mantém profundidade)
+ *          Estado 2: Failsafe Rota 8 em 1,50 s sem sinal (revoga OCC + recuo seguro)
+ *          Estado 3: Contingência prolongada (>= 15 s) ou corte de umbilical
+ *          Estado 4: Link voltou estável por 3,0 s -> AGUARDA confirmação `CONFIRM_RESUME`
+ *   3. SIMULA OS MOTORES E SENSORES FICTÍCIOS a 50 Hz (a cada 20 ms):
+ *      - Calcula os valores PWM virtuais (1100 a 1900 us, neutro em 1500 us) e uma
+ *        descrição clara da ação (ex.: "AVANCANDO (+45%)").
+ *      - Atualiza sensores fictícios coerentes com o movimento: profundidade (m),
+ *        rumo/bússola (graus), inclinação pitch (graus), temperatura da água (°C),
+ *        corrente elétrica (A) e tensão da bateria (V).
+ *      - Pisca o LED azul onboard da placa (GPIO 2) para dar feedback visual.
+ *   4. COSPE A RESPOSTA EM JSON PELA SERIAL PARA A RASPBERRY PI:
+ *      - Devolve o mesmo `seq_echo` enviado pelo computador (permitindo calcular o
+ *        tempo exato de Ida e Volta), o tempo interno de processamento (`esp_proc_us`),
+ *        a saída dos motores e todas as leituras fictícias dos sensores.
  * =============================================================================
  */
 
 #include <Arduino.h>
-#include <Wire.h>
 
 // =============================================================================
-// 1. MAPEAMENTO DE PINOS DO ESP32 NA BANCADA DA ETAPA 2
+// BLOCO 1 — CONFIGURAÇÕES BÁSICAS E TEMPOS OFICIAIS DE SEGURANÇA (TABELA 5)
 // =============================================================================
-#define PIN_ESC_SURGE_L     18   // PWM Propulsor Horizontal Esquerdo (ou LED/Servo)
-#define PIN_ESC_SURGE_R     19   // PWM Propulsor Horizontal Direito  (ou LED/Servo)
-#define PIN_ESC_HEAVE_V1    25   // PWM Propulsor Vertical 1 (Profundidade)
-#define PIN_ESC_HEAVE_V2    26   // PWM Propulsor Vertical 2 (Profundidade)
-#define PIN_LED_STATUS      2    // LED Onboard (Azul: Sinaliza estágio da FSM)
-#define PIN_STROBE_EMERG    4    // LED/Strobe Vermelho de Alerta de Contingência
-#define PIN_POT_DEPTH       34   // Entrada analógica opcional (Potenciômetro = Profundidade)
-#define I2C_SDA_PIN         21   // Barramento I2C SDA (MPU6050 / BMP280)
-#define I2C_SCL_PIN         22   // Barramento I2C SCL (MPU6050 / BMP280)
-#define MPU6050_I2C_ADDR    0x68 // Endereço I2C padrão do acelerômetro/giroscópio MPU6050
+const int           PIN_LED_PLACA          = 2;       // LED azul embutido no ESP32
+const unsigned long BAUD_SERIAL            = 115200;  // Velocidade da porta USB
+const unsigned long CICLO_CONTROLE_MS      = 20;      // 50 Hz (atualiza simulação a cada 20 ms)
+const unsigned long INTERVALO_TELEMETRIA_MS = 100;    // 10 Hz (cospe JSON contínuo a cada 100 ms)
 
-#define ESC_PWM_NEUTRO_US   1500
-#define ESC_PWM_MIN_US      1100
-#define ESC_PWM_MAX_US      1900
+// Limiares da Tabela 5 (p. 23 do Relatório Final):
+const unsigned long SLA_RTT_MAX_MS         = 250;     // Acima de 250 ms entra em Degradação
+const unsigned long TIMEOUT_DEGRADACAO_MS  = 500;     // 0,50 s sem sinal -> Estado 1
+const unsigned long TIMEOUT_WATCHDOG_MS    = 1500;    // 1,50 s sem sinal -> Estado 2 (Rota 8)
+const unsigned long DURACAO_RECUO_SEG_MS   = 4500;    // 4,50 s recuando no Failsafe antes de pairar
+const unsigned long TIMEOUT_LOCAL_MS       = 15000;   // 15,0 s sem sinal -> Estado 3 (Local)
+const unsigned long TEMPO_LINK_ESTAVEL_MS  = 3000;    // 3,00 s íntegro para liberar Estado 4
 
 // =============================================================================
-// 2. LIMIARES TEMPORAIS OFICIAIS DO RELATÓRIO FINAL (TABELA 5 E SEÇÃO 7)
+// BLOCO 2 — ESTADOS DA MÁQUINA DE PROTEÇÃO (FSM) E ESTRUTURAS DE DADOS
 // =============================================================================
-#define SLA_RTT_MAX_MS              250UL    // Limite operacional superior de RTT WAN
-#define TIMEOUT_STAGE1_DEGRAD_MS    500UL    // 0,50 s -> Degradação / Hovering preventivo
-#define TIMEOUT_STAGE2_WATCHDOG_MS  1500UL   // 1,50 s -> Gatilho oficial Watchdog Rota 8
-#define DURACAO_RECUO_SEGURANCA_MS  4500UL   // 4,50 s de recuo autônomo reverso
-#define TIMEOUT_STAGE3_LOCAL_MS     15000UL  // 15,0 s -> Proteção Local Prolongada (Rota 8)
-#define TEMPO_ESTABILIDADE_LINK_MS  3000UL   // 3,00 s de link íntegro antes de habilitar retomada
+enum EstadoProtecao {
+  ESTADO_0_NOMINAL_OCC     = 0,  // Tudo normal: obedece comandos do OCC Macaé
+  ESTADO_1_DEGRADACAO      = 1,  // Sinal ruim ou vídeo travado: zera avanço e paira
+  ESTADO_2_FAILSAFE_ROTA8  = 2,  // Venceu 1,50 s: revoga OCC, recua curto e paira
+  ESTADO_3_AUTONOMO_LOCAL  = 3,  // Sem sinal >= 15 s ou umbilical cortado
+  ESTADO_4_AGUARDA_OPERADOR = 4  // Link voltou, mas só move após CONFIRM_RESUME humano
+};
 
-// =============================================================================
-// 3. ESTADOS DA SEQUÊNCIA DE PROTEÇÃO E RECUPERAÇÃO (TABELA 5, P. 23)
-// =============================================================================
-enum ProtectionState {
-  STATE_0_SUPERVISAO_NORMAL   = 0, // Autoridade no OCC Macaé
-  STATE_1_DEGRADACAO_HOVER    = 1, // Degradação detectada -> PID Auto-Depth/Heading
-  STATE_2_PERDA_CMD_RECUO     = 2, // Watchdog 1,50s vencido -> Autoridade remota retirada
-  STATE_3_PROTECAO_LOCAL_R8   = 3, // Contingência local / Console de Superfície (Rota 8)
-  STATE_4_AGUARDANDO_RETOMADA = 4  // Link voltou (>=3s), aguardando CONFIRM_RESUME explícito
+struct ComandoRemoto {
+  long  seq;
+  float surge;              // Avanço / Ré (-100% a +100%)
+  float sway;               // Lateral (-100% a +100%)
+  float heave;              // Vertical Subir/Descer (-100% a +100%)
+  float yaw;                // Giro Esquerda/Direita (-100% a +100%)
+  char  botao[24];          // Nome amigável do botão apertado (ex.: "CIMA", "PARAR")
+};
+
+struct SensoresFicticios {
+  float profundidade_m;     // Profundidade simulada em metros (aumenta ao descer)
+  float sp_profundidade_m;  // Profundidade-alvo congelada no modo Hover/Failsafe
+  float rumo_graus;         // Bússola virtual de 0.0° a 359.9°
+  float pitch_graus;        // Inclinação longitudinal ao acelerar/frear
+  float temp_agua_c;        // Temperatura simulada da água (varia suavemente)
+  float bateria_v;          // Tensão da bateria virtual (cai um pouco sob carga)
+  float corrente_a;         // Corrente consumida pelos motores simulados (A)
+};
+
+struct MotoresVirtuais {
+  int  pwm_esq_us;          // 1500 = parado | >1500 = frente | <1500 = ré
+  int  pwm_dir_us;
+  int  pwm_vert_us;
+  char output_acao[64];     // Texto claro devolvido para a interface (ex.: "AVANCANDO")
 };
 
 // =============================================================================
-// 4. ESTRUTURAS DE CONTROLE E PID DISCRETO (50 HZ / DT = 20 MS)
+// BLOCO 3 — VARIÁVEIS GLOBAIS DO SISTEMA
 // =============================================================================
-struct VectorCommand {
-  float surge;
-  float sway;
-  float heave;
-  float yaw;
+EstadoProtecao   estadoAtual = ESTADO_0_NOMINAL_OCC;
+ComandoRemoto    cmdAtivo    = {0, 0.0f, 0.0f, 0.0f, 0.0f, "NENHUM"};
+
+SensoresFicticios sensores = {
+  18.50f,  // profundidade_m inicial
+  18.50f,  // sp_profundidade_m inicial
+  142.0f,  // rumo_graus inicial
+  0.0f,    // pitch_graus
+  16.4f,   // temp_agua_c
+  15.2f,   // bateria_v
+  1.8f     // corrente_a em repouso
 };
 
-struct SensorReadings {
-  float depth_m;
-  float heading_deg;
-  float pitch_deg;
-  float voltage_v;
-  bool mpu6050_online;
-};
+MotoresVirtuais motores = {1500, 1500, 1500, "PAIRANDO (NEUTRO)"};
 
-struct PIDController {
-  float kp, ki, kd;
-  float integral, prevError;
-  float outMin, outMax;
+unsigned long ultimoSinalValidoMs      = 0;
+unsigned long inicioLinkEstavelMs      = 0;
+unsigned long inicioRecuoFailsafeMs    = 0;
+unsigned long rttWanInformadoMs        = 60;
+unsigned long idadeVideoInformadaMs    = 70;
 
-  float calcular(float setpoint, float medicao, float dt_s, bool angular = false) {
-    if (dt_s <= 0.0001f) return 0.0f;
-    float erro = setpoint - medicao;
-    if (angular) {
-      while (erro > 180.0f)  erro -= 360.0f;
-      while (erro < -180.0f) erro += 360.0f;
-    }
-    integral = constrain(integral + erro * dt_s, outMin, outMax);
-    float deriv = (erro - prevError) / dt_s;
-    prevError = erro;
-    return constrain(kp * erro + ki * integral + kd * deriv, outMin, outMax);
-  }
+long          ultimoSeqAceito          = 0;
+unsigned long pacotesDescartadosSeq    = 0;
+bool          autoridadeRevogada       = false;
+bool          videoCongelado           = false;
+bool          corteUmbilicalSimulado   = false;
+bool          recuoConcluido           = false;
 
-  void resetar() {
-    integral = 0.0f;
-    prevError = 0.0f;
-  }
-};
+// true = útil quando plugado sozinho no Monitor Serial; false = controlado pelo RPi
+bool          autoHeartbeatInterno     = true;
 
 // =============================================================================
-// 5. VARIÁVEIS DE ESTADO GLOBAIS
+// BLOCO 4 — FUNÇÕES AUXILIARES (TEXTO DO ESTADO, PWM E SIMULADOR VIRTUAL)
 // =============================================================================
-ProtectionState estadoAtual = STATE_0_SUPERVISAO_NORMAL;
-VectorCommand cmdRemotoOCC  = {0.0f, 0.0f, 0.0f, 0.0f};
-VectorCommand cmdConsoleR8  = {0.0f, 0.0f, 0.0f, 0.0f};
-SensorReadings sensores     = {18.50f, 142.0f, 0.0f, 15.2f, false};
-
-float setpointDepth_m   = 18.50f;
-float setpointHeading_d = 142.0f;
-
-PIDController pidDepth   = {35.0f, 4.0f, 12.0f, 0.0f, 0.0f, -60.0f, 60.0f};
-PIDController pidHeading = {1.8f,  0.1f,  0.6f, 0.0f, 0.0f, -45.0f, 45.0f};
-
-unsigned long ultimoHeartbeatValidoMs = 0;
-unsigned long inicioLinkEstavelMs     = 0;
-unsigned long inicioRecuoMs           = 0;
-unsigned long rttWanMedidoMs          = 58;
-unsigned long idadeImagemOccMs        = 68;
-long ultimoSeqRecebido                = -1;
-unsigned long pacotesDescartadosSeq   = 0;
-unsigned long transicoesProtecao      = 0;
-
-bool autoridadeRemotaRevogada = false; // Exige CONFIRM_RESUME após vencer Watchdog de 1,50s
-bool videoCongeladoNoOcc      = false; // Alerta quando imagem congela mas comando continua ativo
-bool recuoConcluido           = false;
-bool autoHeartbeatBancada     = true;
-bool usarPotenciometroDepth   = false;
-
-// =============================================================================
-// 6. DETECÇÃO E LEITURA I2C DO SENSOR FÍSICO MPU6050 (COM FALLBACK SEGURO)
-// =============================================================================
-bool inicializarMPU6050() {
-  Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);
-  Wire.beginTransmission(MPU6050_I2C_ADDR);
-  Wire.write(0x6B); // Registrador PWR_MGMT_1
-  Wire.write(0x00); // Acorda o MPU6050
-  if (Wire.endTransmission(true) == 0) {
-    return true;
-  }
-  return false;
-}
-
-void lerSensoresFisicosOuSimulados(float dt_s, float heaveAplicado, float yawAplicado) {
-  if (sensores.mpu6050_online) {
-    Wire.beginTransmission(MPU6050_I2C_ADDR);
-    Wire.write(0x3B); // ACCEL_XOUT_H
-    if (Wire.endTransmission(false) == 0 && Wire.requestFrom(MPU6050_I2C_ADDR, 14, true) == 14) {
-      int16_t ax = (Wire.read() << 8) | Wire.read();
-      int16_t ay = (Wire.read() << 8) | Wire.read();
-      int16_t az = (Wire.read() << 8) | Wire.read();
-      Wire.read(); Wire.read(); // Temperatura
-      int16_t gx = (Wire.read() << 8) | Wire.read();
-      int16_t gy = (Wire.read() << 8) | Wire.read();
-      int16_t gz = (Wire.read() << 8) | Wire.read();
-      (void)ax; (void)gx; (void)gy;
-
-      // Calcula inclinação (Pitch) pelo acelerômetro e integra Yaw pelo giroscópio Z
-      sensores.pitch_deg = atan2((float)ay, (float)az) * 57.2958f;
-      float taxaYawDegS = ((float)gz / 131.0f);
-      sensores.heading_deg += (taxaYawDegS + yawAplicado * 0.15f) * dt_s;
-    }
-  } else {
-    // Modelo hidrodinâmico de bancada quando o MPU6050 não está conectado
-    float perturbacaoCorrente = 0.40f * cos(millis() / 1500.0f);
-    sensores.heading_deg += (yawAplicado * 0.25f + perturbacaoCorrente) * dt_s;
-  }
-
-  if (sensores.heading_deg >= 360.0f) sensores.heading_deg -= 360.0f;
-  if (sensores.heading_deg < 0.0f)    sensores.heading_deg += 360.0f;
-
-  if (usarPotenciometroDepth) {
-    int adcVal = analogRead(PIN_POT_DEPTH);
-    sensores.depth_m = (adcVal / 4095.0f) * 40.0f; // Escala 0 a 40 m
-  } else {
-    float flutuabilidadePositiva = -0.04f;
-    float ondaSubmarina = 0.02f * sin(millis() / 1200.0f);
-    sensores.depth_m += (heaveAplicado * 0.008f + flutuabilidadePositiva + ondaSubmarina) * dt_s;
-    if (sensores.depth_m < 0.0f) sensores.depth_m = 0.0f;
+const char* nomeDoEstado(EstadoProtecao st) {
+  switch (st) {
+    case ESTADO_0_NOMINAL_OCC:      return "OCC_MACAE_NOMINAL";
+    case ESTADO_1_DEGRADACAO:       return "DEGRADACAO_HOVER";
+    case ESTADO_2_FAILSAFE_ROTA8:   return "FAILSAFE_ROTA8_RECUO";
+    case ESTADO_3_AUTONOMO_LOCAL:   return "ESP32_AUTONOMO_LOCAL";
+    case ESTADO_4_AGUARDA_OPERADOR: return "AGUARDANDO_CONFIRMACAO";
+    default:                        return "DESCONHECIDO";
   }
 }
 
-// =============================================================================
-// 7. ACIONAMENTO PWM DOS 4 PROPULSORES (50 HZ)
-// =============================================================================
-uint16_t pctParaUs(float pct) {
+int percentualParaPwm(float pct) {
   pct = constrain(pct, -100.0f, 100.0f);
-  return (uint16_t)(ESC_PWM_NEUTRO_US + pct * 4.0f);
+  return 1500 + (int)(pct * 4.0f); // -100% -> 1100 us | 0% -> 1500 us | +100% -> 1900 us
 }
 
-void atualizarPropulsores(float surgePct, float yawPct, float heavePct, uint16_t &usL, uint16_t &usR, uint16_t &usV) {
-  float esq = constrain(surgePct + yawPct, -100.0f, 100.0f);
-  float dir = constrain(surgePct - yawPct, -100.0f, 100.0f);
-  float vert = constrain(heavePct, -100.0f, 100.0f);
+void simularMotoresESensores(float dt_s, float surgeCmd, float yawCmd, float heaveCmd) {
+  // 1. Calcula o PWM fictício de cada propulsor
+  float outEsq  = constrain(surgeCmd + yawCmd, -100.0f, 100.0f);
+  float outDir  = constrain(surgeCmd - yawCmd, -100.0f, 100.0f);
+  float outVert = constrain(heaveCmd, -100.0f, 100.0f);
 
-  usL = pctParaUs(esq);
-  usR = pctParaUs(dir);
-  usV = pctParaUs(vert);
+  motores.pwm_esq_us  = percentualParaPwm(outEsq);
+  motores.pwm_dir_us  = percentualParaPwm(outDir);
+  motores.pwm_vert_us = percentualParaPwm(outVert);
 
-  uint32_t dutyL = (uint32_t)((usL / 20000.0f) * 65535.0f);
-  uint32_t dutyR = (uint32_t)((usR / 20000.0f) * 65535.0f);
-  uint32_t dutyV = (uint32_t)((usV / 20000.0f) * 65535.0f);
+  // 2. Define uma frase clara explicando o que o ESP32 decidiu fazer nos motores
+  if (estadoAtual == ESTADO_2_FAILSAFE_ROTA8) {
+    if (!recuoConcluido) {
+      snprintf(motores.output_acao, sizeof(motores.output_acao), "FAILSAFE ROTA 8: RECUO SEGURO (-35%%)");
+    } else {
+      snprintf(motores.output_acao, sizeof(motores.output_acao), "FAILSAFE ROTA 8: HOVER TRAVADO");
+    }
+  } else if (estadoAtual == ESTADO_3_AUTONOMO_LOCAL) {
+    snprintf(motores.output_acao, sizeof(motores.output_acao), "CONTINGENCIA AUTONOMA NO ESP32 (NEUTRO)");
+  } else if (estadoAtual == ESTADO_4_AGUARDA_OPERADOR) {
+    snprintf(motores.output_acao, sizeof(motores.output_acao), "LINK OK - TRAVADO ATE CONFIRMACAO HUMANA");
+  } else if (estadoAtual == ESTADO_1_DEGRADACAO) {
+    snprintf(motores.output_acao, sizeof(motores.output_acao), "DEGRADADO: AVANCO BLOQUEADO (HOVER)");
+  } else {
+    // Operação normal (Estado 0) — descreve o movimento conforme o botão ativo
+    if (abs(surgeCmd) < 1.0f && abs(yawCmd) < 1.0f && abs(heaveCmd) < 1.0f) {
+      snprintf(motores.output_acao, sizeof(motores.output_acao), "PARADO EM PAIRAGEM (NEUTRO 1500us)");
+    } else if (surgeCmd > 5.0f) {
+      snprintf(motores.output_acao, sizeof(motores.output_acao), "AVANCANDO PARA FRENTE (+%.0f%%)", surgeCmd);
+    } else if (surgeCmd < -5.0f) {
+      snprintf(motores.output_acao, sizeof(motores.output_acao), "RECUANDO PARA TRAS (%.0f%%)", surgeCmd);
+    } else if (yawCmd > 5.0f) {
+      snprintf(motores.output_acao, sizeof(motores.output_acao), "GIRANDO PARA DIREITA (+%.0f%%)", yawCmd);
+    } else if (yawCmd < -5.0f) {
+      snprintf(motores.output_acao, sizeof(motores.output_acao), "GIRANDO PARA ESQUERDA (%.0f%%)", yawCmd);
+    } else if (heaveCmd < -5.0f) {
+      snprintf(motores.output_acao, sizeof(motores.output_acao), "SUBINDO A SUPERFICIE (HEAVE %.0f%%)", heaveCmd);
+    } else if (heaveCmd > 5.0f) {
+      snprintf(motores.output_acao, sizeof(motores.output_acao), "MERGULHANDO (+%.0f%%)", heaveCmd);
+    } else {
+      snprintf(motores.output_acao, sizeof(motores.output_acao), "MANOBRA COMBINADA ATIVA");
+    }
+  }
 
-  ledcWrite(PIN_ESC_SURGE_L,  dutyL);
-  ledcWrite(PIN_ESC_SURGE_R,  dutyR);
-  ledcWrite(PIN_ESC_HEAVE_V1, dutyV);
-  ledcWrite(PIN_ESC_HEAVE_V2, dutyV);
+  // 3. Atualiza sensores fictícios como se o ROV estivesse debaixo d'água
+  float ondaSuave = 0.015f * sin(millis() / 1300.0f);
+  float flutuacao = (estadoAtual == ESTADO_0_NOMINAL_OCC) ? 0.0f : (sensores.sp_profundidade_m - sensores.profundidade_m) * 0.45f;
+
+  // Ao comandar heave positivo mergulha (+profundidade); negativo sobe (-profundidade)
+  sensores.profundidade_m += (heaveCmd * 0.025f + flutuacao + ondaSuave) * dt_s;
+  if (sensores.profundidade_m < 0.0f)  sensores.profundidade_m = 0.0f;
+  if (sensores.profundidade_m > 300.0f) sensores.profundidade_m = 300.0f;
+
+  // Se estiver no Estado 0 em modo manual, atualiza o setpoint de profundidade junto
+  if (estadoAtual == ESTADO_0_NOMINAL_OCC) {
+    sensores.sp_profundidade_m = sensores.profundidade_m;
+  }
+
+  // Rumo (bússola 0 a 360 graus) responde ao comando de giro (Yaw) + leve correnteza
+  float correnteMar = 0.25f * cos(millis() / 1700.0f);
+  sensores.rumo_graus += (yawCmd * 0.85f + correnteMar) * dt_s;
+  while (sensores.rumo_graus >= 360.0f) sensores.rumo_graus -= 360.0f;
+  while (sensores.rumo_graus < 0.0f)    sensores.rumo_graus += 360.0f;
+
+  // Pitch reage suavemente à aceleração/frenagem longitudinal
+  float pitchAlvo = -surgeCmd * 0.08f + 0.3f * sin(millis() / 1100.0f);
+  sensores.pitch_graus += (pitchAlvo - sensores.pitch_graus) * min(1.0f, dt_s * 6.0f);
+
+  // Temperatura da água cai ligeiramente conforme desce (termoclina fictícia)
+  sensores.temp_agua_c = constrain(18.0f - (sensores.profundidade_m * 0.04f) + 0.1f * sin(millis() / 4000.0f), 4.0f, 28.0f);
+
+  // Corrente elétrica e tensão da bateria reagem proporcionalmente à força nos motores
+  float cargaTotalPct = (abs(outEsq) + abs(outDir) + abs(outVert)) / 3.0f;
+  sensores.corrente_a = 1.8f + (cargaTotalPct * 0.18f);           // 1,8 A parado até ~20 A máximo
+  sensores.bateria_v  = 15.3f - (sensores.corrente_a * 0.03f);    // Queda sob carga fictícia
+}
+
+void enviarTelemetriaJson(const char* tipoMsg, long seqEcho, unsigned long espProcUs) {
+  unsigned long tempoSemSinalMs = millis() - ultimoSinalValidoMs;
+  Serial.printf(
+    "{\"tipo\":\"%s\",\"seq_echo\":%ld,\"esp_proc_us\":%lu,\"botao\":\"%s\","
+    "\"output_acao\":\"%s\",\"estado\":%d,\"estado_nome\":\"%s\","
+    "\"auth_revoked\":%s,\"pwm\":[%d,%d,%d],\"depth_m\":%.2f,\"sp_depth_m\":%.2f,"
+    "\"heading_deg\":%.1f,\"pitch_deg\":%.1f,\"temp_agua_c\":%.1f,"
+    "\"bateria_v\":%.2f,\"corrente_a\":%.1f,\"cmd_age_ms\":%lu,"
+    "\"seq_drop\":%lu,\"hb_mode\":\"%s\"}\n",
+    tipoMsg,
+    seqEcho,
+    espProcUs,
+    cmdAtivo.botao,
+    motores.output_acao,
+    (int)estadoAtual,
+    nomeDoEstado(estadoAtual),
+    autoridadeRevogada ? "true" : "false",
+    motores.pwm_esq_us,
+    motores.pwm_dir_us,
+    motores.pwm_vert_us,
+    sensores.profundidade_m,
+    sensores.sp_profundidade_m,
+    sensores.rumo_graus,
+    sensores.pitch_graus,
+    sensores.temp_agua_c,
+    sensores.bateria_v,
+    sensores.corrente_a,
+    tempoSemSinalMs,
+    pacotesDescartadosSeq,
+    autoHeartbeatInterno ? "AUTO_INTERNO" : "REAL_EXTERNO"
+  );
 }
 
 // =============================================================================
-// 8. PROTOCOLO SERIAL / UMBILICAL COM VALIDAÇÃO DE SEQUÊNCIA E RETOMADA
-// =============================================================================
-void registrarSinalVitalValido(unsigned long rttMs, long seqRecebido) {
-  if (seqRecebido >= 0) {
-    if (seqRecebido <= ultimoSeqRecebido) {
-      pacotesDescartadosSeq++;
-      return; // Descarta pacote antigo / fora de ordem!
-    }
-    ultimoSeqRecebido = seqRecebido;
-  }
-
-  unsigned long agora = millis();
-  ultimoHeartbeatValidoMs = agora;
-  rttWanMedidoMs = rttMs;
-  if (inicioLinkEstavelMs == 0) {
-    inicioLinkEstavelMs = agora;
-  }
-}
-
-void processarComandoSerial(String linha) {
-  linha.trim();
-  if (linha.length() == 0) return;
-
-  if (linha.equalsIgnoreCase("HB")) {
-    registrarSinalVitalValido(rttWanMedidoMs, ultimoSeqRecebido + 1);
-  } else if (linha.equalsIgnoreCase("AUTO_HB_ON")) {
-    autoHeartbeatBancada = true;
-    videoCongeladoNoOcc = false;
-    registrarSinalVitalValido(58, ultimoSeqRecebido + 1);
-  } else if (linha.equalsIgnoreCase("DROP") || linha.equalsIgnoreCase("FAULT_CMD_ONLY")) {
-    autoHeartbeatBancada = false;
-    inicioLinkEstavelMs = 0;
-  } else if (linha.equalsIgnoreCase("FAULT_VIDEO_FREEZE")) {
-    videoCongeladoNoOcc = true;
-    idadeImagemOccMs = 1850; // Imagem congelada no OCC (> 250 ms)
-  } else if (linha.equalsIgnoreCase("VIDEO_OK")) {
-    videoCongeladoNoOcc = false;
-    idadeImagemOccMs = 68;
-  } else if (linha.equalsIgnoreCase("CONFIRM_RESUME")) {
-    // Confirmação explícita do operador exigida pela Tabela 5 (p. 23 do Relatório Final)
-    unsigned long agora = millis();
-    if ((agora - ultimoHeartbeatValidoMs) < TIMEOUT_STAGE1_DEGRAD_MS && !videoCongeladoNoOcc) {
-      autoridadeRemotaRevogada = false;
-      recuoConcluido = false;
-      cmdRemotoOCC = {0.0f, 0.0f, 0.0f, 0.0f}; // Limpa comandos residuais antes de entregar
-      estadoAtual = STATE_0_SUPERVISAO_NORMAL;
-      Serial.println("{\"event\":\"AUTHORITY_RESUMED\",\"msg\":\"Retomada explicita confirmada pelo operador no OCC\"}");
-    }
-  } else if (linha.startsWith("RTT:")) {
-    unsigned long rtt = (unsigned long)linha.substring(4).toInt();
-    registrarSinalVitalValido(rtt, ultimoSeqRecebido + 1);
-  } else if (linha.startsWith("SEQ:")) {
-    // Formato estruturado enviado pela Raspberry Pi: SEQ:104,RTT:58,VID:72,CMD:25,0,0,0
-    long seq = -1;
-    unsigned long rtt = 58, vid = 68;
-    float s = 0, sw = 0, h = 0, y = 0;
-    int lidos = sscanf(
-      linha.c_str(),
-      "SEQ:%ld,RTT:%lu,VID:%lu,CMD:%f,%f,%f,%f",
-      &seq, &rtt, &vid, &s, &sw, &h, &y
-    );
-    if (lidos == 7) {
-      idadeImagemOccMs = vid;
-      videoCongeladoNoOcc = (vid > SLA_RTT_MAX_MS);
-      long seqAntes = ultimoSeqRecebido;
-      registrarSinalVitalValido(rtt, seq);
-      if (ultimoSeqRecebido > seqAntes && !autoridadeRemotaRevogada && !videoCongeladoNoOcc) {
-        cmdRemotoOCC = {s, sw, h, y};
-      }
-    }
-  } else if (linha.startsWith("CMD:")) {
-    float s = 0, sw = 0, h = 0, y = 0;
-    if (sscanf(linha.c_str() + 4, "%f,%f,%f,%f", &s, &sw, &h, &y) == 4) {
-      registrarSinalVitalValido(rttWanMedidoMs, ultimoSeqRecebido + 1);
-      if (!autoridadeRemotaRevogada && !videoCongeladoNoOcc) {
-        cmdRemotoOCC = {s, sw, h, y};
-      }
-    }
-  } else if (linha.startsWith("LOCAL:")) {
-    float s = 0, sw = 0, h = 0, y = 0;
-    if (sscanf(linha.c_str() + 6, "%f,%f,%f,%f", &s, &sw, &h, &y) == 4) {
-      cmdConsoleR8 = {s, sw, h, y};
-    }
-  }
-}
-
-// =============================================================================
-// 9. ATUALIZAÇÃO DA MÁQUINA DE ESTADOS DE 5 ESTÁGIOS (TABELA 5, P. 23)
+// BLOCO 5 — MÁQUINA DE ESTADOS DE PROTEÇÃO (5 ESTÁGIOS DA TABELA 5)
 // =============================================================================
 void atualizarMaquinaEstados(unsigned long agoraMs) {
-  unsigned long semHbMs = agoraMs - ultimoHeartbeatValidoMs;
-  bool degradado = (semHbMs >= TIMEOUT_STAGE1_DEGRAD_MS) ||
-                   (rttWanMedidoMs > SLA_RTT_MAX_MS) ||
-                   videoCongeladoNoOcc;
+  unsigned long semSinalMs = agoraMs - ultimoSinalValidoMs;
+  bool canalDegradado = corteUmbilicalSimulado ||
+                        (semSinalMs >= TIMEOUT_DEGRADACAO_MS) ||
+                        (rttWanInformadoMs > SLA_RTT_MAX_MS) ||
+                        videoCongelado;
 
-  if (degradado) {
+  if (canalDegradado) {
     inicioLinkEstavelMs = 0;
   }
 
-  if (semHbMs >= TIMEOUT_STAGE3_LOCAL_MS) {
-    autoridadeRemotaRevogada = true;
-    estadoAtual = STATE_3_PROTECAO_LOCAL_R8;
-  } else if (semHbMs >= TIMEOUT_STAGE2_WATCHDOG_MS) {
-    if (!autoridadeRemotaRevogada) {
-      autoridadeRemotaRevogada = true;
-      transicoesProtecao++;
-      cmdRemotoOCC = {0.0f, 0.0f, 0.0f, 0.0f}; // Invalida comandos pendentes (Tabela 5)
+  if (corteUmbilicalSimulado || semSinalMs >= TIMEOUT_LOCAL_MS) {
+    autoridadeRevogada = true;
+    estadoAtual = ESTADO_3_AUTONOMO_LOCAL;
+    cmdAtivo.surge = 0.0f;
+    cmdAtivo.yaw   = 0.0f;
+    cmdAtivo.heave = 0.0f;
+  } else if (semSinalMs >= TIMEOUT_WATCHDOG_MS) {
+    if (!autoridadeRevogada) {
+      autoridadeRevogada = true;
+      // Regra de ouro: ao disparar Watchdog de 1,50 s, limpa qualquer comando pendente
+      cmdAtivo.surge = 0.0f;
+      cmdAtivo.sway  = 0.0f;
+      cmdAtivo.heave = 0.0f;
+      cmdAtivo.yaw   = 0.0f;
     }
-    if (estadoAtual < STATE_2_PERDA_CMD_RECUO || estadoAtual == STATE_4_AGUARDANDO_RETOMADA) {
-      estadoAtual = STATE_2_PERDA_CMD_RECUO;
-      inicioRecuoMs = agoraMs;
+    if (estadoAtual < ESTADO_2_FAILSAFE_ROTA8 || estadoAtual == ESTADO_4_AGUARDA_OPERADOR) {
+      estadoAtual = ESTADO_2_FAILSAFE_ROTA8;
+      inicioRecuoFailsafeMs = agoraMs;
       recuoConcluido = false;
     }
-  } else if (degradado) {
-    if (estadoAtual == STATE_0_SUPERVISAO_NORMAL) {
-      setpointDepth_m = sensores.depth_m;
-      setpointHeading_d = sensores.heading_deg;
-      pidDepth.resetar();
-      pidHeading.resetar();
-      estadoAtual = STATE_1_DEGRADACAO_HOVER;
+  } else if (canalDegradado) {
+    if (estadoAtual == ESTADO_0_NOMINAL_OCC) {
+      sensores.sp_profundidade_m = sensores.profundidade_m;
+      estadoAtual = ESTADO_1_DEGRADACAO;
     }
   } else {
-    // O sinal vital voltou e o vídeo está íntegro:
-    if (autoridadeRemotaRevogada) {
-      // Como o Watchdog de 1,50 s já havia vencido, NÃO retoma o movimento sozinho!
-      // Exige 3,0 s de estabilidade + comando CONFIRM_RESUME explícito do operador.
-      if (inicioLinkEstavelMs > 0 && (agoraMs - inicioLinkEstavelMs >= TEMPO_ESTABILIDADE_LINK_MS)) {
-        estadoAtual = STATE_4_AGUARDANDO_RETOMADA;
+    // Link está íntegro:
+    if (autoridadeRevogada) {
+      // Não retoma movimento sozinho! Só muda para o Estado 4 após 3 s estável
+      if (inicioLinkEstavelMs > 0 && (agoraMs - inicioLinkEstavelMs >= TEMPO_LINK_ESTAVEL_MS)) {
+        estadoAtual = ESTADO_4_AGUARDA_OPERADOR;
       }
-    } else if (estadoAtual == STATE_1_DEGRADACAO_HOVER) {
-      if (inicioLinkEstavelMs > 0 && (agoraMs - inicioLinkEstavelMs >= TEMPO_ESTABILIDADE_LINK_MS)) {
-        estadoAtual = STATE_0_SUPERVISAO_NORMAL;
+    } else if (estadoAtual == ESTADO_1_DEGRADACAO) {
+      if (inicioLinkEstavelMs > 0 && (agoraMs - inicioLinkEstavelMs >= TEMPO_LINK_ESTAVEL_MS)) {
+        estadoAtual = ESTADO_0_NOMINAL_OCC;
       }
     }
   }
 }
 
+void calcularSaidaAtiva(unsigned long agoraMs, float &surgeOut, float &yawOut, float &heaveOut) {
+  switch (estadoAtual) {
+    case ESTADO_0_NOMINAL_OCC:
+      surgeOut = cmdAtivo.surge;
+      yawOut   = cmdAtivo.yaw;
+      heaveOut = cmdAtivo.heave;
+      // LED aceso contínuo quando em movimento, apagado quando neutro (ajuda a enxergar clique!)
+      digitalWrite(PIN_LED_PLACA, (abs(surgeOut) > 1.0f || abs(yawOut) > 1.0f || abs(heaveOut) > 1.0f) ? HIGH : LOW);
+      break;
+
+    case ESTADO_1_DEGRADACAO:
+    case ESTADO_4_AGUARDA_OPERADOR:
+      surgeOut = 0.0f;
+      yawOut   = 0.0f;
+      heaveOut = constrain((sensores.sp_profundidade_m - sensores.profundidade_m) * 20.0f, -40.0f, 40.0f);
+      digitalWrite(PIN_LED_PLACA, (agoraMs / 300) % 2);  // Pisca médio
+      break;
+
+    case ESTADO_2_FAILSAFE_ROTA8:
+      if (!recuoConcluido && (agoraMs - inicioRecuoFailsafeMs <= DURACAO_RECUO_SEG_MS)) {
+        surgeOut = -35.0f;
+      } else {
+        recuoConcluido = true;
+        surgeOut = 0.0f;
+      }
+      yawOut   = 0.0f;
+      heaveOut = constrain((sensores.sp_profundidade_m - sensores.profundidade_m) * 20.0f, -40.0f, 40.0f);
+      digitalWrite(PIN_LED_PLACA, (agoraMs / 100) % 2);  // Pisca rápido (alerta Rota 8!)
+      break;
+
+    case ESTADO_3_AUTONOMO_LOCAL:
+    default:
+      surgeOut = 0.0f;
+      yawOut   = 0.0f;
+      heaveOut = constrain((sensores.sp_profundidade_m - sensores.profundidade_m) * 20.0f, -40.0f, 40.0f);
+      digitalWrite(PIN_LED_PLACA, (agoraMs / 80) % 2);   // Pisca muito rápido
+      break;
+  }
+}
+
 // =============================================================================
-// 10. SETUP E LOOP DE CONTROLE DETERMINÍSTICO A 50 HZ (20 MS)
+// BLOCO 6 — INTERPRETADOR DE COMANDOS (DO RASPBERRY PI OU DO MONITOR SERIAL)
 // =============================================================================
-unsigned long ultimoCiclo20ms = 0;
-unsigned long ultimoLogJsonMs = 0;
+void limparTextoSeguramente(const char* origem, char* destino, size_t maxLen) {
+  size_t j = 0;
+  for (size_t i = 0; origem[i] != '\0' && j < maxLen - 1; i++) {
+    char c = origem[i];
+    if (isalnum((unsigned char)c) || c == '_' || c == '-') {
+      destino[j++] = (char)toupper((unsigned char)c);
+    }
+  }
+  destino[j] = '\0';
+  if (j == 0) {
+    strncpy(destino, "CMD", maxLen - 1);
+    destino[maxLen - 1] = '\0';
+  }
+}
+
+void processarSinalVitalEComando(long seq, const char* btnRaw, float s, float sw, float h, float y, unsigned long rtt, unsigned long vid, unsigned long tInicioUs) {
+  unsigned long agoraMs = millis();
+
+  // 1. Filtro Anti-Replay: rejeita pacotes com número de sequência menor ou igual ao último aceito
+  if (seq > 0 && seq <= ultimoSeqAceito) {
+    pacotesDescartadosSeq++;
+    unsigned long procUs = micros() - tInicioUs;
+    enviarTelemetriaJson("SEQ_DROP", seq, procUs);
+    return;
+  }
+
+  if (seq > 0) {
+    ultimoSeqAceito = seq;
+  } else {
+    ultimoSeqAceito++;
+    seq = ultimoSeqAceito;
+  }
+
+  ultimoSinalValidoMs   = agoraMs;
+  rttWanInformadoMs     = rtt;
+  idadeVideoInformadaMs = vid;
+  videoCongelado        = (vid > 350);
+  corteUmbilicalSimulado = false;
+
+  if (inicioLinkEstavelMs == 0) {
+    inicioLinkEstavelMs = agoraMs;
+  }
+
+  // Atualiza estado imediatamente para responder com precisão ao botão clicado
+  atualizarMaquinaEstados(agoraMs);
+
+  limparTextoSeguramente(btnRaw, cmdAtivo.botao, sizeof(cmdAtivo.botao));
+  cmdAtivo.seq = seq;
+
+  // Só altera a força dos propulsores se a autoridade estiver no OCC (Estado 0)
+  if (!autoridadeRevogada && !videoCongelado && estadoAtual == ESTADO_0_NOMINAL_OCC) {
+    cmdAtivo.surge = constrain(s, -100.0f, 100.0f);
+    cmdAtivo.sway  = constrain(sw, -100.0f, 100.0f);
+    cmdAtivo.heave = constrain(h, -100.0f, 100.0f);
+    cmdAtivo.yaw   = constrain(y, -100.0f, 100.0f);
+  }
+
+  float surgeOut = 0.0f, yawOut = 0.0f, heaveOut = 0.0f;
+  calcularSaidaAtiva(agoraMs, surgeOut, yawOut, heaveOut);
+  simularMotoresESensores(0.020f, surgeOut, yawOut, heaveOut);
+
+  unsigned long procUs = micros() - tInicioUs;
+  enviarTelemetriaJson("CMD_ACK", seq, procUs);
+}
+
+void processarLinhaRecebida(const char* linhaBruta) {
+  unsigned long tInicioUs = micros();
+
+  // Caso 1: Pacote completo vindo da Raspberry Pi com o botão pressionado no PC
+  // Exemplo: CMD:SEQ=42,BTN=CIMA,S=45.0,W=0.0,H=0.0,Y=0.0,RTT=60,VID=70
+  if (strncmp(linhaBruta, "CMD:", 4) == 0) {
+    long seq = 0;
+    char btn[24] = "CMD";
+    float s = 0, sw = 0, h = 0, y = 0;
+    unsigned long rtt = rttWanInformadoMs;
+    unsigned long vid = idadeVideoInformadaMs;
+
+    int lidos = sscanf(
+      linhaBruta + 4,
+      "SEQ=%ld,BTN=%23[^,],S=%f,W=%f,H=%f,Y=%f,RTT=%lu,VID=%lu",
+      &seq, btn, &s, &sw, &h, &y, &rtt, &vid
+    );
+    if (lidos >= 6) {
+      processarSinalVitalEComando(seq, btn, s, sw, h, y, rtt, vid, tInicioUs);
+    }
+    return;
+  }
+
+  // Caso 2: Heartbeat periódico da Raspberry Pi (não muda o movimento, só mantém o link vivo)
+  // Exemplo: HB:SEQ=43,RTT=62,VID=75
+  if (strncmp(linhaBruta, "HB:", 3) == 0) {
+    long seq = 0;
+    unsigned long rtt = rttWanInformadoMs, vid = idadeVideoInformadaMs;
+    if (sscanf(linhaBruta + 3, "SEQ=%ld,RTT=%lu,VID=%lu", &seq, &rtt, &vid) >= 1) {
+      if (seq > ultimoSeqAceito) {
+        ultimoSeqAceito = seq;
+        ultimoSinalValidoMs = millis();
+        rttWanInformadoMs = rtt;
+        idadeVideoInformadaMs = vid;
+        videoCongelado = (vid > 350);
+        corteUmbilicalSimulado = false;
+        if (inicioLinkEstavelMs == 0) inicioLinkEstavelMs = millis();
+      }
+      unsigned long procUs = micros() - tInicioUs;
+      enviarTelemetriaJson("HB_ACK", seq, procUs);
+    }
+    return;
+  }
+
+  // Caso 3: Controle do modo de heartbeat interno (0 = real pela RPi, 1 = auto p/ testar só USB)
+  if (strcmp(linhaBruta, "AUTO_HB:0") == 0) {
+    autoHeartbeatInterno = false;
+    ultimoSeqAceito = 0; // Sincroniza contador anti-replay ao iniciar conexão com a RPi
+    return;
+  }
+  if (strcmp(linhaBruta, "AUTO_HB:1") == 0) {
+    autoHeartbeatInterno = true;
+    ultimoSinalValidoMs = millis();
+    return;
+  }
+
+  // Caso 4: Comandos de injeção de falhas e confirmação humana de retomada
+  if (strcasecmp(linhaBruta, "DROP") == 0 || strcasecmp(linhaBruta, "FAULT_CMD_ONLY") == 0) {
+    autoHeartbeatInterno = false;
+    inicioLinkEstavelMs = 0;
+    snprintf(cmdAtivo.botao, sizeof(cmdAtivo.botao), "FALHA_CMD");
+    enviarTelemetriaJson("EVENTO_FALHA", ultimoSeqAceito, micros() - tInicioUs);
+    return;
+  }
+  if (strcasecmp(linhaBruta, "FAULT_VIDEO_FREEZE") == 0) {
+    videoCongelado = true;
+    idadeVideoInformadaMs = 1850;
+    inicioLinkEstavelMs = 0;
+    atualizarMaquinaEstados(millis());
+    float sO, yO, hO;
+    calcularSaidaAtiva(millis(), sO, yO, hO);
+    simularMotoresESensores(0.020f, sO, yO, hO);
+    enviarTelemetriaJson("EVENTO_VIDEO_FREEZE", ultimoSeqAceito, micros() - tInicioUs);
+    return;
+  }
+  if (strcasecmp(linhaBruta, "VIDEO_OK") == 0 || strcasecmp(linhaBruta, "LINK_OK") == 0) {
+    videoCongelado = false;
+    corteUmbilicalSimulado = false;
+    idadeVideoInformadaMs = 70;
+    ultimoSinalValidoMs = millis();
+    if (inicioLinkEstavelMs == 0) inicioLinkEstavelMs = millis();
+    enviarTelemetriaJson("LINK_OK", ultimoSeqAceito, micros() - tInicioUs);
+    return;
+  }
+  if (strcasecmp(linhaBruta, "FAULT_UMBILICAL_CUT") == 0) {
+    corteUmbilicalSimulado = true;
+    autoHeartbeatInterno = false;
+    atualizarMaquinaEstados(millis());
+    float sO, yO, hO;
+    calcularSaidaAtiva(millis(), sO, yO, hO);
+    simularMotoresESensores(0.020f, sO, yO, hO);
+    enviarTelemetriaJson("EVENTO_UMBILICAL", ultimoSeqAceito, micros() - tInicioUs);
+    return;
+  }
+  if (strcasecmp(linhaBruta, "CONFIRM_RESUME") == 0 || strcasecmp(linhaBruta, "RETOMAR") == 0) {
+    if (!corteUmbilicalSimulado && !videoCongelado && (millis() - ultimoSinalValidoMs < TIMEOUT_DEGRADACAO_MS)) {
+      autoridadeRevogada = false;
+      recuoConcluido = false;
+      estadoAtual = ESTADO_0_NOMINAL_OCC;
+      cmdAtivo = {ultimoSeqAceito, 0.0f, 0.0f, 0.0f, 0.0f, "RETOMADO"};
+      float sO, yO, hO;
+      calcularSaidaAtiva(millis(), sO, yO, hO);
+      simularMotoresESensores(0.020f, sO, yO, hO);
+      enviarTelemetriaJson("RETOMADA_OK", ultimoSeqAceito, micros() - tInicioUs);
+    } else {
+      enviarTelemetriaJson("RETOMADA_NEGADA", ultimoSeqAceito, micros() - tInicioUs);
+    }
+    return;
+  }
+  if (strncmp(linhaBruta, "INJECT_OLD_SEQ:", 15) == 0) {
+    long seqVelho = atol(linhaBruta + 15);
+    processarSinalVitalEComando(seqVelho, "ANTIGO", 30.0f, 0.0f, 0.0f, 0.0f, rttWanInformadoMs, idadeVideoInformadaMs, tInicioUs);
+    return;
+  }
+
+  // Caso 5: Atalhos simples para você testar digitando direto no Monitor Serial da Arduino IDE!
+  long proxSeq = ultimoSeqAceito + 1;
+  if (strcasecmp(linhaBruta, "CIMA") == 0 || strcasecmp(linhaBruta, "W") == 0) {
+    processarSinalVitalEComando(proxSeq, "CIMA", 45.0f, 0.0f, 0.0f, 0.0f, rttWanInformadoMs, idadeVideoInformadaMs, tInicioUs);
+  } else if (strcasecmp(linhaBruta, "BAIXO") == 0 || strcasecmp(linhaBruta, "S") == 0) {
+    processarSinalVitalEComando(proxSeq, "BAIXO", -35.0f, 0.0f, 0.0f, 0.0f, rttWanInformadoMs, idadeVideoInformadaMs, tInicioUs);
+  } else if (strcasecmp(linhaBruta, "ESQ") == 0 || strcasecmp(linhaBruta, "ESQUERDA") == 0 || strcasecmp(linhaBruta, "A") == 0) {
+    processarSinalVitalEComando(proxSeq, "ESQUERDA", 0.0f, 0.0f, 0.0f, -30.0f, rttWanInformadoMs, idadeVideoInformadaMs, tInicioUs);
+  } else if (strcasecmp(linhaBruta, "DIR") == 0 || strcasecmp(linhaBruta, "DIREITA") == 0 || strcasecmp(linhaBruta, "D") == 0) {
+    processarSinalVitalEComando(proxSeq, "DIREITA", 0.0f, 0.0f, 0.0f, 30.0f, rttWanInformadoMs, idadeVideoInformadaMs, tInicioUs);
+  } else if (strcasecmp(linhaBruta, "SUBIR") == 0) {
+    processarSinalVitalEComando(proxSeq, "SUBIR", 0.0f, 0.0f, -35.0f, 0.0f, rttWanInformadoMs, idadeVideoInformadaMs, tInicioUs);
+  } else if (strcasecmp(linhaBruta, "DESCER") == 0) {
+    processarSinalVitalEComando(proxSeq, "DESCER", 0.0f, 0.0f, 35.0f, 0.0f, rttWanInformadoMs, idadeVideoInformadaMs, tInicioUs);
+  } else if (strcasecmp(linhaBruta, "PARAR") == 0 || strcasecmp(linhaBruta, "STOP") == 0 || strcasecmp(linhaBruta, "PING") == 0) {
+    processarSinalVitalEComando(proxSeq, "PARAR", 0.0f, 0.0f, 0.0f, 0.0f, rttWanInformadoMs, idadeVideoInformadaMs, tInicioUs);
+  }
+}
+
+void lerPortaSerialNaoBloqueante() {
+  static char rxBuffer[200];
+  static size_t rxIdx = 0;
+
+  while (Serial.available() > 0) {
+    char c = (char)Serial.read();
+    if (c == '\r') continue;
+    if (c == '\n') {
+      rxBuffer[rxIdx] = '\0';
+      if (rxIdx > 0) {
+        processarLinhaRecebida(rxBuffer);
+      }
+      rxIdx = 0;
+    } else if (rxIdx < sizeof(rxBuffer) - 1) {
+      rxBuffer[rxIdx++] = c;
+    } else {
+      rxIdx = 0;
+    }
+  }
+}
+
+// =============================================================================
+// BLOCO 7 — SETUP E LOOP PRINCIPAL DE 50 HZ (A CADA 20 MS)
+// =============================================================================
+unsigned long ultimoCiclo50HzMs   = 0;
+unsigned long ultimoEnvio10HzMs    = 0;
 
 void setup() {
-  Serial.begin(115200);
-  delay(300);
+  pinMode(PIN_LED_PLACA, OUTPUT);
+  digitalWrite(PIN_LED_PLACA, LOW);
 
-  pinMode(PIN_LED_STATUS, OUTPUT);
-  pinMode(PIN_STROBE_EMERG, OUTPUT);
+  Serial.begin(BAUD_SERIAL);
+  Serial.setTimeout(10);
+  delay(400);
 
-  ledcAttach(PIN_ESC_SURGE_L,  50, 16);
-  ledcAttach(PIN_ESC_SURGE_R,  50, 16);
-  ledcAttach(PIN_ESC_HEAVE_V1, 50, 16);
-  ledcAttach(PIN_ESC_HEAVE_V2, 50, 16);
-
-  uint16_t uL, uR, uV;
-  atualizarPropulsores(0.0f, 0.0f, 0.0f, uL, uR, uV);
-
-  sensores.mpu6050_online = inicializarMPU6050();
-  ultimoHeartbeatValidoMs = millis();
+  ultimoSinalValidoMs = millis();
   inicioLinkEstavelMs = millis();
+
+  // Mensagem inicial para identificar o firmware quando abrir no Monitor Serial ou RPi
+  enviarTelemetriaJson("BOOT_OK", 0, 0);
 }
 
 void loop() {
   unsigned long agoraMs = millis();
 
-  while (Serial.available() > 0) {
-    String linha = Serial.readStringUntil('\n');
-    processarComandoSerial(linha);
+  // 1. Lê instantaneamente qualquer comando que chegou da Raspberry Pi / Monitor Serial
+  lerPortaSerialNaoBloqueante();
+
+  // 2. Se estiver em teste isolado sem Raspberry Pi, mantém heartbeat automático sem inflar SEQ externo
+  if (autoHeartbeatInterno && !corteUmbilicalSimulado && (agoraMs - ultimoSinalValidoMs >= 100)) {
+    ultimoSinalValidoMs = agoraMs;
+    if (inicioLinkEstavelMs == 0) inicioLinkEstavelMs = agoraMs;
   }
 
-  if (autoHeartbeatBancada && (agoraMs - ultimoHeartbeatValidoMs >= 100)) {
-    registrarSinalVitalValido(rttWanMedidoMs, ultimoSeqRecebido + 1);
-  }
-
-  if (agoraMs - ultimoCiclo20ms >= 20) {
-    float dt_s = (agoraMs - ultimoCiclo20ms) / 1000.0f;
-    ultimoCiclo20ms = agoraMs;
+  // 3. A cada 20 ms (50 Hz): atualiza proteção, motores fictícios e sensores fictícios
+  if (agoraMs - ultimoCiclo50HzMs >= CICLO_CONTROLE_MS) {
+    float dt_s = (agoraMs - ultimoCiclo50HzMs) / 1000.0f;
+    if (dt_s <= 0.0f || dt_s > 0.2f) dt_s = 0.020f;
+    ultimoCiclo50HzMs = agoraMs;
 
     atualizarMaquinaEstados(agoraMs);
 
     float surgeOut = 0.0f, yawOut = 0.0f, heaveOut = 0.0f;
+    calcularSaidaAtiva(agoraMs, surgeOut, yawOut, heaveOut);
+    simularMotoresESensores(dt_s, surgeOut, yawOut, heaveOut);
 
-    switch (estadoAtual) {
-      case STATE_0_SUPERVISAO_NORMAL:
-        surgeOut = cmdRemotoOCC.surge;
-        yawOut   = cmdRemotoOCC.yaw;
-        heaveOut = cmdRemotoOCC.heave;
-        digitalWrite(PIN_LED_STATUS, HIGH);
-        digitalWrite(PIN_STROBE_EMERG, LOW);
-        break;
-
-      case STATE_1_DEGRADACAO_HOVER:
-      case STATE_4_AGUARDANDO_RETOMADA:
-        surgeOut = 0.0f;
-        heaveOut = pidDepth.calcular(setpointDepth_m, sensores.depth_m, dt_s, false);
-        yawOut   = pidHeading.calcular(setpointHeading_d, sensores.heading_deg, dt_s, true);
-        digitalWrite(PIN_LED_STATUS, (agoraMs / 250) % 2);
-        digitalWrite(PIN_STROBE_EMERG, estadoAtual == STATE_4_AGUARDANDO_RETOMADA ? HIGH : LOW);
-        break;
-
-      case STATE_2_PERDA_CMD_RECUO:
-        if (!recuoConcluido && (agoraMs - inicioRecuoMs <= DURACAO_RECUO_SEGURANCA_MS)) {
-          surgeOut = -35.0f;
-        } else {
-          recuoConcluido = true;
-          surgeOut = 0.0f;
-        }
-        heaveOut = pidDepth.calcular(setpointDepth_m, sensores.depth_m, dt_s, false);
-        yawOut   = pidHeading.calcular(setpointHeading_d, sensores.heading_deg, dt_s, true);
-        digitalWrite(PIN_LED_STATUS, (agoraMs / 100) % 2);
-        digitalWrite(PIN_STROBE_EMERG, (agoraMs / 250) % 2);
-        break;
-
-      case STATE_3_PROTECAO_LOCAL_R8:
-        surgeOut = cmdConsoleR8.surge;
-        yawOut   = (abs(cmdConsoleR8.yaw) > 1.0f)
-                     ? cmdConsoleR8.yaw
-                     : pidHeading.calcular(setpointHeading_d, sensores.heading_deg, dt_s, true);
-        heaveOut = (abs(cmdConsoleR8.heave) > 1.0f)
-                     ? cmdConsoleR8.heave
-                     : pidDepth.calcular(setpointDepth_m, sensores.depth_m, dt_s, false);
-        digitalWrite(PIN_LED_STATUS, (agoraMs / 80) % 2);
-        digitalWrite(PIN_STROBE_EMERG, HIGH);
-        break;
-    }
-
-    uint16_t usL = 1500, usR = 1500, usV = 1500;
-    atualizarPropulsores(surgeOut, yawOut, heaveOut, usL, usR, usV);
-    lerSensoresFisicosOuSimulados(dt_s, heaveOut, yawOut);
-
-    // Emite telemetria JSON estruturada a 10 Hz (a cada 100 ms) para a Raspberry Pi
-    if (agoraMs - ultimoLogJsonMs >= 100) {
-      ultimoLogJsonMs = agoraMs;
-      unsigned long idadeCmdMs = agoraMs - ultimoHeartbeatValidoMs;
-      Serial.printf(
-        "{\"state\":%d,\"cmd_age_ms\":%lu,\"rtt_ms\":%lu,\"vid_age_ms\":%lu,"
-        "\"auth_revoked\":%s,\"depth_m\":%.2f,\"sp_depth_m\":%.2f,"
-        "\"heading_deg\":%.1f,\"pitch_deg\":%.1f,\"mpu_hw\":%s,"
-        "\"pwm\":[%u,%u,%u],\"seq_drop\":%lu,\"prot_count\":%lu}\n",
-        (int)estadoAtual,
-        idadeCmdMs,
-        rttWanMedidoMs,
-        idadeImagemOccMs,
-        autoridadeRemotaRevogada ? "true" : "false",
-        sensores.depth_m,
-        setpointDepth_m,
-        sensores.heading_deg,
-        sensores.pitch_deg,
-        sensores.mpu6050_online ? "true" : "false",
-        usL, usR, usV,
-        pacotesDescartadosSeq,
-        transicoesProtecao
-      );
+    // 4. A cada 100 ms (10 Hz): cospe linha JSON contínua com o estado atual dos sensores
+    if (agoraMs - ultimoEnvio10HzMs >= INTERVALO_TELEMETRIA_MS) {
+      ultimoEnvio10HzMs = agoraMs;
+      enviarTelemetriaJson("TELEMETRIA", ultimoSeqAceito, 0);
     }
   }
 }

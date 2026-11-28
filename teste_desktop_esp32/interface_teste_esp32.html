@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Teste Direto Desktop Ubuntu ↔ ESP32 (USB HIL)</title>
+  <style>
+    :root {
+      --bg: #07101c;
+      --panel: #0e1a2b;
+      --card: #13243b;
+      --border: #233d61;
+      --text: #e9f2fb;
+      --muted: #8aa4c2;
+      --cyan: #00d4ff;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --purple: #a855f7;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 14px 18px;
+      line-height: 1.4;
+    }
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+      background: linear-gradient(90deg, #0b192c 0%, #142c49 100%);
+      border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; margin-bottom: 14px;
+    }
+    h1 { font-size: 1.1rem; color: var(--cyan); }
+    .sub { font-size: 0.78rem; color: var(--muted); }
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .badge { padding: 5px 11px; border-radius: 999px; font-size: 0.74rem; font-weight: 700; border: 1px solid transparent; }
+    .b-ok { background: rgba(16,185,129,0.16); color: #34d399; border-color: #10b981; }
+    .b-warn { background: rgba(245,158,11,0.16); color: #fbbf24; border-color: #f59e0b; }
+    .b-err { background: rgba(239,68,68,0.22); color: #fca5a5; border-color: #ef4444; }
+    .b-wait { background: rgba(168,85,247,0.22); color: #d8b4fe; border-color: #a855f7; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 360px 1fr 370px;
+      gap: 14px;
+    }
+    @media (max-width: 1200px) { .grid { grid-template-columns: 1fr; } }
+
+    .panel {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+      padding: 14px; display: flex; flex-direction: column; gap: 11px;
+    }
+    .ptitle {
+      font-size: 0.83rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;
+      color: var(--cyan); border-bottom: 1px solid var(--border); padding-bottom: 6px;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    button {
+      width: 100%; padding: 9px 11px; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--card); color: var(--text); font-size: 0.82rem; font-weight: 600;
+      cursor: pointer; transition: all 0.12s ease;
+    }
+    button:hover { filter: brightness(1.16); }
+    button:active { transform: scale(0.98); }
+
+    .dpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+    .btn-dir { padding: 13px 6px; background: #142a46; border-color: #2c5180; font-size: 0.80rem; }
+    .btn-dir.pressed { background: #0284c7; border-color: #38bdf8; }
+    .btn-stop { background: rgba(239,68,68,0.2); border-color: #ef4444; color: #fecaca; }
+
+    .rtt-card {
+      background: linear-gradient(135deg, #091d34 0%, #0d2a49 100%);
+      border: 1px solid var(--cyan); border-radius: 9px; padding: 12px;
+    }
+    .rtt-nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+    .mini { background: rgba(7,16,28,0.75); border: 1px solid var(--border); border-radius: 7px; padding: 8px; }
+    .klabel { font-size: 0.70rem; color: var(--muted); }
+    .kval { font-size: 1.18rem; font-weight: 800; font-variant-numeric: tabular-nums; margin-top: 2px; }
+    .ksub { font-size: 0.68rem; color: var(--muted); }
+
+    .outbox {
+      margin-top: 9px; padding: 9px 11px; background: #040b14;
+      border-left: 4px solid var(--green); border-radius: 5px;
+      font-family: monospace; font-size: 0.82rem; color: #a7f3d0;
+    }
+    .sensors-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .scard { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 9px 10px; }
+    .pwm-row { display: flex; justify-content: space-between; font-size: 0.79rem; margin-bottom: 3px; }
+
+    .btn-fault { text-align: left; border-left: 4px solid var(--amber); margin-bottom: 4px; }
+    .btn-fault.active { background: rgba(239,68,68,0.26); border-color: var(--red); color: #fecaca; }
+    .btn-resume { background: linear-gradient(90deg, #059669 0%, #10b981 100%); border: none; color: #fff; font-weight: 700; }
+    .btn-resume:disabled { background: #1e293b; color: #64748b; cursor: not-allowed; }
+    .btn-webserial { background: #172554; border-color: #3b82f6; color: #bfdbfe; width: auto; padding: 5px 10px; font-size: 0.74rem; }
+
+    .console-raw {
+      height: 185px; overflow-y: auto; background: #030912; border: 1px solid var(--border);
+      border-radius: 6px; padding: 8px; font-family: monospace; font-size: 0.72rem; color: #7dd3fc;
+    }
+    .console-line { padding: 2px 0; border-bottom: 1px solid rgba(255,255,255,0.05); word-break: break-all; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>TESTE DIRETO DESKTOP UBUNTU ↔ ESP32 VIA USB (SEM SENSORES/MOTORES FÍSICOS)</h1>
+    <p class="sub">Pressione um botão ou seta no teclado, acompanhe o output cuspido pelo ESP32 e o tempo real de Ida e Volta em milissegundos</p>
+  </div>
+  <div class="badges">
+    <button id="btnWebSerial" class="btn-webserial" onclick="conectarWebSerial()" style="display:none;">
+      🔌 Conectar USB Direto (Chrome)
+    </button>
+    <span id="usbBadge" class="badge b-warn">ESP32 USB: AGUARDANDO</span>
+    <span id="fsmBadge" class="badge b-ok">ESTADO 0: OCC NOMINAL</span>
+  </div>
+</header>
+
+<div class="grid">
+  <!-- COLUNA 1: D-PAD DE BOTÕES + TESTE DE FAILSAFE -->
+  <div class="panel">
+    <div class="ptitle">
+      <span>1. Enviar Comandos ao ESP32</span>
+      <span style="font-size:0.70rem; color:var(--muted);">Setas ou W/A/S/D</span>
+    </div>
+
+    <div class="dpad">
+      <button class="btn-dir" onclick="enviarBotao('SUBIR', 0, 0, -35, 0, this)">🔼 Subir (Q)</button>
+      <button class="btn-dir" onclick="enviarBotao('CIMA', 45, 0, 0, 0, this)">⬆️ Cima (W)</button>
+      <button class="btn-dir" onclick="enviarBotao('DESCER', 0, 0, 35, 0, this)">🔽 Descer (E)</button>
+      <button class="btn-dir" onclick="enviarBotao('ESQUERDA', 0, 0, 0, -30, this)">⬅️ Esq (A)</button>
+      <button class="btn-dir btn-stop" onclick="enviarBotao('PARAR', 0, 0, 0, 0, this)">⏹️ Parar (Espaço)</button>
+      <button class="btn-dir" onclick="enviarBotao('DIREITA', 0, 0, 0, 30, this)">➡️ Dir (D)</button>
+      <div></div>
+      <button class="btn-dir" onclick="enviarBotao('BAIXO', -35, 0, 0, 0, this)">⬇️ Baixo (S)</button>
+      <div></div>
+    </div>
+
+    <div class="ptitle" style="margin-top:4px;">
+      <span>2. Testar Failsafe no ESP32</span>
+    </div>
+    <button id="btnFNone" onclick="setFalha('NONE')" style="border-left:4px solid var(--green); text-align:left;">
+      ✅ Link Normal (Heartbeat 10 Hz ativo)
+    </button>
+    <button id="btnFCmd" class="btn-fault" onclick="setFalha('FAULT_CMD_ONLY')">
+      ⚠️ Cortar Sinal (Dispara Rota 8 em 1,50 s — veja o LED!)
+    </button>
+    <button id="btnFVid" class="btn-fault" onclick="setFalha('FAULT_VIDEO_FREEZE')">
+      ❄️ Simular Vídeo Congelado (Bloqueia avanço)
+    </button>
+    <button id="btnFUmb" class="btn-fault" onclick="setFalha('FAULT_UMBILICAL_CUT')">
+      ✂️ Simular Corte de Cabo (ESP32 Autônomo)
+    </button>
+
+    <button id="btnResume" class="btn-resume" onclick="confirmarRetomada()" disabled>
+      🔓 CONFIRMAR RETOMADA DE AUTORIDADE
+    </button>
+    <button onclick="injetarSeqAntigo()" style="border:1px dashed var(--purple); color:#d8b4fe;">
+      🛡️ Testar Anti-Replay (Enviar SEQ Obsoleto)
+    </button>
+  </div>
+
+  <!-- COLUNA 2: IDA E VOLTA REAL + SENSORES FICTÍCIOS + PWMs -->
+  <div class="panel">
+    <div class="ptitle">
+      <span>3. Medição de Ida e Volta & Output do ESP32</span>
+      <span id="modoConnTag" style="font-size:0.71rem; color:#38bdf8;">--</span>
+    </div>
+
+    <div class="rtt-card">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <span style="font-size:0.74rem; color:#bae6fd; font-weight:700;">ÚLTIMO BOTÃO PROCESSADO:</span>
+        <span id="origemTag" style="font-size:0.72rem; color:#fde68a; font-weight:700;">CLIQUE EM UM BOTÃO</span>
+      </div>
+      <div class="rtt-nums">
+        <div class="mini">
+          <div class="klabel">Ida e Volta Total (PC↔ESP32)</div>
+          <div id="valRttTotal" class="kval" style="color:#00ffcc;">-- ms</div>
+          <div id="subRttStats" class="ksub">Mín -- / Máx -- ms</div>
+        </div>
+        <div class="mini">
+          <div class="klabel">Trecho USB (Ponte ↔ ESP32)</div>
+          <div id="valRttUsb" class="kval" style="color:#38bdf8;">-- ms</div>
+          <div id="subEspUs" class="ksub">Chip ESP32: -- µs</div>
+        </div>
+        <div class="mini">
+          <div class="klabel">Botão Ecoado / SEQ</div>
+          <div id="valBotao" class="kval" style="color:#fbbf24;">--</div>
+          <div id="subSeq" class="ksub">SEQ #--</div>
+        </div>
+      </div>
+      <div id="outBox" class="outbox">
+        Output ESP32: Pressione "⬆️ Cima (W)" para testar a resposta do ESP32!
+      </div>
+    </div>
+
+    <div class="ptitle">
+      <span>4. Sensores Fictícios Gerados pelo ESP32</span>
+      <span id="seqDropTag" style="font-size:0.72rem; color:var(--muted);">Descartados SEQ: 0</span>
+    </div>
+
+    <div class="sensors-grid">
+      <div class="scard">
+        <div class="klabel">Profundidade Virtual</div>
+        <div id="valDepth" class="kval">18.50 m</div>
+        <div id="valSpDepth" class="ksub">Setpoint: 18.50 m</div>
+      </div>
+      <div class="scard">
+        <div class="klabel">Bússola / Pitch Fictícios</div>
+        <div id="valHeading" class="kval">142.0°</div>
+        <div id="valPitch" class="ksub">Pitch: 0.0°</div>
+      </div>
+      <div class="scard">
+        <div class="klabel">Temperatura Água Fictícia</div>
+        <div id="valTemp" class="kval">16.4 °C</div>
+        <div class="ksub">Termoclina simulada</div>
+      </div>
+      <div class="scard">
+        <div class="klabel">Corrente / Bateria Virtuais</div>
+        <div id="valCorr" class="kval">1.8 A</div>
+        <div id="valBat" class="ksub">Pack: 15.20 V</div>
+      </div>
+    </div>
+
+    <div class="scard">
+      <div class="klabel" style="margin-bottom:5px;">Sinais PWM Simulados pelo ESP32 (1500 µs = Parado):</div>
+      <div class="pwm-row"><span>Propulsor Esquerdo (Bombordo):</span><strong id="pwm1">1500 µs</strong></div>
+      <div class="pwm-row"><span>Propulsor Direito (Boreste):</span><strong id="pwm2">1500 µs</strong></div>
+      <div class="pwm-row"><span>Propulsor Vertical (Heave):</span><strong id="pwm3">1500 µs</strong></div>
+    </div>
+  </div>
+
+  <!-- COLUNA 3: JSON CRU QUE O ESP32 ESTÁ CUSPINDO NA USB + LOGS -->
+  <div class="panel">
+    <div class="ptitle">
+      <span>5. JSON Cru Cuspido pelo ESP32 (USB)</span>
+    </div>
+    <div id="rawJsonBox" class="console-raw">
+      Aguardando linhas JSON do ESP32 (/dev/ttyUSB* ou WebSerial)...
+    </div>
+
+    <div class="ptitle">
+      <span>6. Eventos da Sessão</span>
+    </div>
+    <div id="eventBox" class="console-raw" style="height:165px; color:#cbd5e1;"></div>
+  </div>
+</div>
+
+<script>
+  const API_BASE = window.location.protocol.startsWith("http") ? "" : "http://localhost:8090";
+  let httpAtivo = false;
+  let webSerialPort = null;
+  let webSerialWriter = null;
+  let webSerialEstado = null;
+  let webSerialRawLogs = [];
+  let webSerialFalhaAtual = "NONE";
+  let webSerialSeq = 10;
+  let webSerialPend = {};
+  let histRtt = [];
+
+  const ehFirefox = navigator.userAgent.toLowerCase().includes("firefox");
+  if ("serial" in navigator && !ehFirefox && !window.location.protocol.startsWith("http")) {
+    document.getElementById("btnWebSerial").style.display = "inline-block";
+  }
+
+  async function conectarWebSerial() {
+    try {
+      webSerialPort = await navigator.serial.requestPort();
+      await webSerialPort.open({ baudRate: 115200 });
+      const enc = new TextEncoderStream();
+      enc.readable.pipeTo(webSerialPort.writable);
+      webSerialWriter = enc.writable.getWriter();
+      await webSerialWriter.write("AUTO_HB:0\n");
+
+      const dec = new TextDecoderStream();
+      webSerialPort.readable.pipeTo(dec.writable);
+      const reader = dec.readable.getReader();
+
+      setInterval(() => {
+        if (webSerialWriter && (webSerialFalhaAtual === "NONE" || webSerialFalhaAtual === "FAULT_VIDEO_FREEZE")) {
+          webSerialSeq++;
+          const vid = webSerialFalhaAtual === "FAULT_VIDEO_FREEZE" ? 1850 : 30;
+          webSerialWriter.write(`HB:SEQ=${webSerialSeq},RTT=3,VID=${vid}\n`).catch(() => {});
+        }
+      }, 100);
+
+      let buf = "";
+      (async () => {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += value;
+          const partes = buf.split("\n");
+          buf = partes.pop();
+          for (const p of partes) {
+            const l = p.trim();
+            if (!l.startsWith("{")) continue;
+            webSerialRawLogs.unshift(`[USB] ${l}`);
+            if (webSerialRawLogs.length > 15) webSerialRawLogs.pop();
+            try {
+              const d = JSON.parse(l);
+              webSerialEstado = {
+                esp32_conectado: true,
+                esp32_porta: "WebSerial USB",
+                estado: d.estado, estado_nome: d.estado_nome, auth_revoked: d.auth_revoked,
+                falha_ativa: webSerialFalhaAtual, seq_atual: d.seq_echo, seq_drop: d.seq_drop,
+                depth_m: d.depth_m, sp_depth_m: d.sp_depth_m, heading_deg: d.heading_deg,
+                pitch_deg: d.pitch_deg, temp_agua_c: d.temp_agua_c, bateria_v: d.bateria_v,
+                corrente_a: d.corrente_a, pwm_us: d.pwm, output_acao: d.output_acao,
+                raw_json: webSerialRawLogs, eventos: []
+              };
+              if (d.seq_echo && webSerialPend[d.seq_echo]) {
+                webSerialPend[d.seq_echo](d);
+                delete webSerialPend[d.seq_echo];
+              }
+            } catch (_) {}
+          }
+        }
+      })();
+    } catch (e) {
+      alert("Erro ao abrir porta USB via WebSerial: " + e.message);
+    }
+  }
+
+  async function apiPost(payload) {
+    const t0 = performance.now();
+    if (httpAtivo) {
+      const r = await fetch(`${API_BASE}/api/action`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const data = await r.json();
+      return { data, rttTotalMs: +(performance.now() - t0).toFixed(2) };
+    }
+    if (webSerialWriter && payload.action === "SEND_CMD") {
+      webSerialSeq++;
+      const seq = webSerialSeq;
+      const linha = `CMD:SEQ=${seq},BTN=${payload.botao},S=${payload.surge},W=${payload.sway},H=${payload.heave},Y=${payload.yaw},RTT=3,VID=30\n`;
+      const prom = new Promise(res => {
+        const tm = setTimeout(() => res(null), 400);
+        webSerialPend[seq] = (d) => { clearTimeout(tm); res(d); };
+      });
+      await webSerialWriter.write(linha);
+      const ack = await prom;
+      const rttTotalMs = +(performance.now() - t0).toFixed(2);
+      return {
+        data: ack ? {
+          ok: true, seq, origem: "ESP32_WEBSERIAL_DIRETO", rtt_usb_ms: rttTotalMs,
+          esp_proc_us: ack.esp_proc_us, botao: ack.botao, output_acao: ack.output_acao
+        } : { ok: false, origem: "TIMEOUT_USB", output_acao: "Sem resposta" },
+        rttTotalMs
+      };
+    } else if (webSerialWriter) {
+      if (payload.action === "SET_FAULT") {
+        webSerialFalhaAtual = payload.fault;
+      }
+      const cmdMap = { SET_FAULT: payload.fault === "NONE" ? "LINK_OK" : payload.fault, CONFIRM_RESUME: "CONFIRM_RESUME", INJECT_OLD_SEQ: `INJECT_OLD_SEQ:${Math.max(1, webSerialSeq - 4)}` };
+      if (cmdMap[payload.action]) await webSerialWriter.write(cmdMap[payload.action] + "\n");
+    }
+    return { data: { ok: false, origem: "SEM_PONTE_ATIVA", output_acao: "Inicie ./03_iniciar_teste_desktop.sh ou conecte via Chrome WebSerial." }, rttTotalMs: 0 };
+  }
+
+  async function enviarBotao(botao, surge, sway, heave, yaw, btn) {
+    if (btn) { btn.classList.add("pressed"); setTimeout(() => btn.classList.remove("pressed"), 160); }
+    const { data, rttTotalMs } = await apiPost({ action: "SEND_CMD", botao, surge, sway, heave, yaw });
+    histRtt.push(rttTotalMs);
+    if (histRtt.length > 25) histRtt.shift();
+
+    document.getElementById("valRttTotal").textContent = `${rttTotalMs.toFixed(1)} ms`;
+    document.getElementById("subRttStats").textContent = `Mín ${Math.min(...histRtt).toFixed(1)} / Máx ${Math.max(...histRtt).toFixed(1)} ms`;
+    document.getElementById("valRttUsb").textContent = data.rtt_usb_ms ? `${Number(data.rtt_usb_ms).toFixed(2)} ms` : "N/D";
+    document.getElementById("subEspUs").textContent = `Chip ESP32: ${data.esp_proc_us || 0} µs`;
+    document.getElementById("valBotao").textContent = data.botao || botao;
+    document.getElementById("subSeq").textContent = `SEQ #${data.seq || "--"}`;
+
+    const tag = document.getElementById("origemTag");
+    tag.textContent = (data.origem === "ESP32_USB_REAL" || data.origem === "ESP32_WEBSERIAL_DIRETO")
+      ? "✅ MEDIDO COM ESP32 FÍSICO"
+      : (data.origem === "BLOQUEADO" ? "🚨 BLOQUEADO POR FALHA" : "🖥️ EMULADOR SEM ESP32");
+    document.getElementById("outBox").textContent = `Output ESP32: ${data.output_acao || "--"}`;
+  }
+
+  function setFalha(fault) { apiPost({ action: "SET_FAULT", fault }); }
+  function confirmarRetomada() { apiPost({ action: "CONFIRM_RESUME" }); }
+  function injetarSeqAntigo() { apiPost({ action: "INJECT_OLD_SEQ" }); }
+
+  document.addEventListener("keydown", (ev) => {
+    if (ev.repeat) return;
+    const k = ev.key.toLowerCase();
+    if (k === "w" || ev.key === "ArrowUp")    { ev.preventDefault(); enviarBotao("CIMA", 45, 0, 0, 0, null); }
+    else if (k === "s" || ev.key === "ArrowDown")  { ev.preventDefault(); enviarBotao("BAIXO", -35, 0, 0, 0, null); }
+    else if (k === "a" || ev.key === "ArrowLeft")  { ev.preventDefault(); enviarBotao("ESQUERDA", 0, 0, 0, -30, null); }
+    else if (k === "d" || ev.key === "ArrowRight") { ev.preventDefault(); enviarBotao("DIREITA", 0, 0, 0, 30, null); }
+    else if (k === "q") { enviarBotao("SUBIR", 0, 0, -35, 0, null); }
+    else if (k === "e") { enviarBotao("DESCER", 0, 0, 35, 0, null); }
+    else if (k === " ") { ev.preventDefault(); enviarBotao("PARAR", 0, 0, 0, 0, null); }
+  });
+
+  function renderizar(st) {
+    const usb = document.getElementById("usbBadge");
+    if (st.esp32_conectado) {
+      usb.className = "badge b-ok";
+      usb.textContent = `ESP32 CONECTADO (${st.esp32_porta})`;
+    } else {
+      usb.className = "badge b-warn";
+      usb.textContent = "ESP32 USB: AGUARDANDO PLACA";
+    }
+
+    const fsm = document.getElementById("fsmBadge");
+    const cls = st.estado === 0 ? "b-ok" : (st.estado === 1 ? "b-warn" : (st.estado === 4 ? "b-wait" : "b-err"));
+    fsm.className = `badge ${cls}`;
+    fsm.textContent = `ESTADO ${st.estado}: ${st.estado_nome}`;
+
+    document.getElementById("btnResume").disabled = !(st.auth_revoked && st.falha_ativa === "NONE");
+    const mapaFalhas = {
+      "NONE": "btnFNone",
+      "FAULT_CMD_ONLY": "btnFCmd",
+      "FAULT_VIDEO_FREEZE": "btnFVid",
+      "FAULT_UMBILICAL_CUT": "btnFUmb"
+    };
+    ["btnFCmd", "btnFVid", "btnFUmb"].forEach(id => document.getElementById(id).classList.remove("active"));
+    document.getElementById("btnFNone").style.background = st.falha_ativa === "NONE" ? "rgba(16,185,129,0.22)" : "";
+    if (st.falha_ativa !== "NONE" && mapaFalhas[st.falha_ativa]) {
+      document.getElementById(mapaFalhas[st.falha_ativa]).classList.add("active");
+    }
+    document.getElementById("seqDropTag").textContent = `Descartados SEQ: ${st.seq_drop || 0}`;
+
+    document.getElementById("valDepth").textContent = `${Number(st.depth_m).toFixed(2)} m`;
+    document.getElementById("valSpDepth").textContent = `Setpoint: ${Number(st.sp_depth_m).toFixed(2)} m`;
+    document.getElementById("valHeading").textContent = `${Number(st.heading_deg).toFixed(1)}°`;
+    document.getElementById("valPitch").textContent = `Pitch: ${Number(st.pitch_deg).toFixed(1)}°`;
+    document.getElementById("valTemp").textContent = `${Number(st.temp_agua_c).toFixed(1)} °C`;
+    document.getElementById("valCorr").textContent = `${Number(st.corrente_a).toFixed(1)} A`;
+    document.getElementById("valBat").textContent = `Pack: ${Number(st.bateria_v).toFixed(2)} V`;
+
+    if (Array.isArray(st.pwm_us)) {
+      document.getElementById("pwm1").textContent = `${st.pwm_us[0]} µs`;
+      document.getElementById("pwm2").textContent = `${st.pwm_us[1]} µs`;
+      document.getElementById("pwm3").textContent = `${st.pwm_us[2]} µs`;
+    }
+
+    const rawBox = document.getElementById("rawJsonBox");
+    if (st.raw_json && st.raw_json.length > 0) {
+      rawBox.innerHTML = st.raw_json.map(l => `<div class="console-line">${l}</div>`).join("");
+    }
+    const evBox = document.getElementById("eventBox");
+    if (st.eventos && st.eventos.length > 0) {
+      evBox.innerHTML = st.eventos.map(e => `<div class="console-line">[${e.hora}] <b>${e.tipo}:</b> ${e.msg}</div>`).join("");
+    }
+  }
+
+  setInterval(async () => {
+    try {
+      const r = await fetch(`${API_BASE}/api/state`, { cache: "no-store" });
+      if (r.ok) {
+        httpAtivo = true;
+        document.getElementById("btnWebSerial").style.display = "none";
+        document.getElementById("modoConnTag").textContent = "Ponte Python USB (porta 8090)";
+        renderizar(await r.json());
+        return;
+      }
+    } catch (_) {
+      httpAtivo = false;
+    }
+    if (webSerialEstado) {
+      document.getElementById("modoConnTag").textContent = "Chrome WebSerial Direto";
+      renderizar(webSerialEstado);
+    } else {
+      document.getElementById("modoConnTag").textContent = "Offline — Rode ./03_iniciar_teste_desktop.sh";
+    }
+  }, 100);
+</script>
+</body>
+</html>

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HACKIES 2026 · Etapa 2 — Cockpit Ao Vivo HIL (OCC Macaé ↔ Raspberry Pi 4 ↔ ESP32 ROV)</title>
+  <title>HACKIES 2026 · Etapa 2 — Cockpit Ao Vivo HIL (PC ↔ Celular ↔ Raspberry Pi ↔ ESP32)</title>
   <style>
     :root {
       --bg-dark: #060d18;
@@ -38,30 +38,19 @@
       margin-bottom: 12px;
       gap: 10px;
     }
-    .title-block h1 {
-      font-size: 1.15rem;
-      color: var(--accent-cyan);
-      letter-spacing: 0.3px;
-    }
-    .title-block p {
-      font-size: 0.80rem;
-      color: var(--text-muted);
-    }
-    .status-badges {
-      display: flex;
-      gap: 10px;
-      align-items: center;
-      flex-wrap: wrap;
-    }
+    .title-block h1 { font-size: 1.12rem; color: var(--accent-cyan); letter-spacing: 0.3px; }
+    .title-block p { font-size: 0.78rem; color: var(--text-muted); }
+    .status-badges { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
     .badge {
-      padding: 6px 12px;
+      padding: 5px 11px;
       border-radius: 999px;
-      font-size: 0.78rem;
+      font-size: 0.74rem;
       font-weight: 700;
       border: 1px solid transparent;
     }
-    .badge-conn { background: rgba(16,185,129,0.15); color: #34d399; border-color: #10b981; }
+    .badge-conn { background: rgba(16,185,129,0.16); color: #34d399; border-color: #10b981; }
     .badge-local { background: rgba(0,212,255,0.14); color: #38bdf8; border-color: #00d4ff; }
+    .badge-warn { background: rgba(245,158,11,0.16); color: #fbbf24; border-color: #f59e0b; }
     .badge-state-0 { background: rgba(16,185,129,0.2); color: #34d399; border-color: #10b981; }
     .badge-state-1 { background: rgba(245,158,11,0.22); color: #fbbf24; border-color: #f59e0b; }
     .badge-state-2, .badge-state-3 { background: rgba(239,68,68,0.25); color: #fca5a5; border-color: #ef4444; }
@@ -69,7 +58,7 @@
 
     .grid-main {
       display: grid;
-      grid-template-columns: 330px 1fr 360px;
+      grid-template-columns: 325px 1fr 375px;
       gap: 12px;
     }
     @media (max-width: 1280px) {
@@ -82,25 +71,20 @@
       padding: 13px;
       display: flex;
       flex-direction: column;
-      gap: 11px;
+      gap: 10px;
     }
     .panel-title {
-      font-size: 0.86rem;
+      font-size: 0.84rem;
       text-transform: uppercase;
-      letter-spacing: 0.6px;
+      letter-spacing: 0.5px;
       color: var(--accent-cyan);
       border-bottom: 1px solid var(--border);
-      padding-bottom: 6px;
+      padding-bottom: 5px;
       display: flex;
       justify-content: space-between;
       align-items: center;
     }
-    label {
-      font-size: 0.76rem;
-      color: var(--text-muted);
-      display: block;
-      margin-bottom: 4px;
-    }
+    label { font-size: 0.75rem; color: var(--text-muted); display: block; margin-bottom: 4px; }
     select, button {
       width: 100%;
       padding: 8px 10px;
@@ -108,162 +92,114 @@
       border: 1px solid var(--border);
       background: var(--bg-card);
       color: var(--text-main);
-      font-size: 0.82rem;
+      font-size: 0.81rem;
       cursor: pointer;
-      transition: all 0.15s ease;
+      transition: all 0.14s ease;
     }
-    button:hover { filter: brightness(1.15); }
-    .btn-fault {
-      text-align: left;
-      font-weight: 600;
-      margin-bottom: 5px;
-      border-left: 4px solid var(--accent-amber);
-    }
-    .btn-fault.active {
-      background: rgba(239, 68, 68, 0.28);
-      border-color: var(--accent-red);
-      color: #fecaca;
-    }
-    .btn-normal {
-      border-left: 4px solid var(--accent-green);
-      font-weight: 700;
-    }
+    button:hover { filter: brightness(1.16); }
+    button:active { transform: scale(0.98); }
+    .btn-fault { text-align: left; font-weight: 600; margin-bottom: 4px; border-left: 4px solid var(--accent-amber); }
+    .btn-fault.active { background: rgba(239, 68, 68, 0.28); border-color: var(--accent-red); color: #fecaca; }
+    .btn-normal { border-left: 4px solid var(--accent-green); font-weight: 700; }
     .btn-resume {
       background: linear-gradient(90deg, #059669 0%, #10b981 100%);
-      color: #ffffff;
-      font-weight: 700;
-      border: none;
-      padding: 10px;
-      font-size: 0.86rem;
+      color: #ffffff; font-weight: 700; border: none; padding: 10px; font-size: 0.84rem;
     }
-    .btn-resume:disabled {
-      background: #1e293b;
-      color: #64748b;
-      cursor: not-allowed;
+    .btn-resume:disabled { background: #1e293b; color: #64748b; cursor: not-allowed; }
+    .btn-stale { background: #1e293b; border: 1px dashed var(--accent-purple); color: #d8b4fe; font-weight: 600; }
+
+    .rtt-banner {
+      background: linear-gradient(135deg, #091d34 0%, #0d2a47 100%);
+      border: 1px solid #00d4ff;
+      border-radius: 9px;
+      padding: 11px 13px;
     }
-    .btn-stale {
-      background: #1e293b;
-      border: 1px dashed var(--accent-purple);
-      color: #d8b4fe;
-      font-weight: 600;
-    }
-    .kpi-grid {
+    .rtt-metrics {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(3, 1fr);
       gap: 8px;
+      margin-top: 8px;
     }
-    .kpi-card {
-      background: var(--bg-card);
+    .rtt-box {
+      background: rgba(6, 13, 24, 0.72);
       border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 9px 10px;
+      border-radius: 7px;
+      padding: 7px 9px;
     }
-    .kpi-label {
-      font-size: 0.72rem;
-      color: var(--text-muted);
+    .esp-output-line {
+      margin-top: 8px;
+      padding: 8px 10px;
+      background: #040b14;
+      border-left: 4px solid var(--accent-green);
+      border-radius: 5px;
+      font-family: monospace;
+      font-size: 0.80rem;
+      color: #a7f3d0;
     }
-    .kpi-val {
-      font-size: 1.22rem;
+
+    .dpad-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+    .btn-ctrl {
+      padding: 10px 6px;
       font-weight: 700;
-      margin-top: 2px;
-      font-variant-numeric: tabular-nums;
+      font-size: 0.79rem;
+      background: #142844;
+      border: 1px solid #2b4c77;
     }
-    .kpi-sub {
-      font-size: 0.70rem;
-      color: var(--text-muted);
-      margin-top: 2px;
+    .btn-ctrl.pressed {
+      background: #0284c7;
+      border-color: #38bdf8;
+      color: #ffffff;
     }
-    .dual-age-box {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 10px;
+    .btn-stop {
+      background: rgba(239, 68, 68, 0.22);
+      border-color: #ef4444;
+      color: #fecaca;
     }
-    .age-card {
-      background: #091526;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 10px 12px;
-    }
-    .age-bar-bg {
-      width: 100%;
-      height: 8px;
-      background: #1e293b;
-      border-radius: 4px;
-      overflow: hidden;
-      margin-top: 6px;
-    }
-    .age-bar-fill {
-      height: 100%;
-      width: 10%;
-      transition: width 0.1s linear;
-    }
-    canvas {
-      width: 100%;
-      background: #07111f;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-    }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .kpi-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+    .kpi-label { font-size: 0.70rem; color: var(--text-muted); }
+    .kpi-val { font-size: 1.15rem; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .kpi-sub { font-size: 0.68rem; color: var(--text-muted); margin-top: 2px; }
+
+    .dual-age-box { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .age-card { background: #091526; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+    .age-bar-bg { width: 100%; height: 8px; background: #1e293b; border-radius: 4px; overflow: hidden; margin-top: 6px; }
+    .age-bar-fill { height: 100%; width: 10%; transition: width 0.1s linear; }
+
+    canvas { width: 100%; background: #07111f; border: 1px solid var(--border); border-radius: 8px; }
     .clock-cam-box {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 10px;
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 10px;
+      display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 10px;
     }
     .ms-counter {
-      font-family: 'Courier New', monospace;
-      font-size: 1.65rem;
-      font-weight: 800;
-      color: #00ffcc;
-      background: #020810;
-      border: 1px solid #00d4ff;
-      border-radius: 6px;
-      padding: 8px;
-      text-align: center;
-      letter-spacing: 1px;
+      font-family: 'Courier New', monospace; font-size: 1.55rem; font-weight: 800; color: #00ffcc;
+      background: #020810; border: 1px solid #00d4ff; border-radius: 6px; padding: 7px; text-align: center;
     }
-    video {
-      width: 100%;
-      height: 110px;
-      object-fit: cover;
-      background: #020810;
-      border-radius: 6px;
-      border: 1px solid var(--border);
-    }
+    video { width: 100%; height: 100px; object-fit: cover; background: #020810; border-radius: 6px; border: 1px solid var(--border); }
     .log-list {
-      max-height: 175px;
-      overflow-y: auto;
-      font-family: monospace;
-      font-size: 0.74rem;
-      background: #06101e;
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 8px;
+      max-height: 150px; overflow-y: auto; font-family: monospace; font-size: 0.73rem;
+      background: #06101e; border: 1px solid var(--border); border-radius: 6px; padding: 8px;
     }
-    .log-item {
-      padding: 3px 0;
-      border-bottom: 1px solid rgba(255,255,255,0.05);
-    }
-    .pwm-row {
-      display: flex;
-      justify-content: space-between;
-      font-size: 0.78rem;
-      margin-bottom: 3px;
-    }
+    .log-item { padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,0.05); }
+    .pwm-row { display: flex; justify-content: space-between; font-size: 0.77rem; margin-bottom: 2px; }
   </style>
 </head>
 <body>
 
 <header>
   <div class="title-block">
-    <h1>HACKIES 2026 · DESAFIO 1 (D01) — COCKPIT AO VIVO DE BANCADA (ETAPA 2 HIL)</h1>
-    <p>Validação Experimental Seções 6 e 7.6 do Relatório Final: Idade do Comando (↓) vs. Idade da Imagem (↑), Mediana/P95 e Retomada Assistida</p>
+    <h1>HACKIES 2026 · DESAFIO 1 (D01) — COCKPIT AO VIVO HIL (PC ↔ CELULAR ↔ RASPBERRY PI ↔ ESP32)</h1>
+    <p>Teleoperação com medição real de tempo de Ida e Volta, simulador embarcado de sensores/motores no ESP32 e Failsafe Rota 8</p>
   </div>
   <div class="status-badges">
-    <span id="connBadge" class="badge badge-local">MODO BANCADA AUTÔNOMO / HTTP</span>
-    <span id="fsmBadge" class="badge badge-state-0">ESTADO 0: OPERAÇÃO REMOTA NOMINAL (OCC MACAÉ)</span>
+    <span id="connBadge" class="badge badge-local">AGUARDANDO GATEWAY HTTP</span>
+    <span id="espBadge" class="badge badge-warn">ESP32 USB: VERIFICANDO...</span>
+    <span id="fsmBadge" class="badge badge-state-0">ESTADO 0: OCC MACAÉ NOMINAL</span>
   </div>
 </header>
 
@@ -276,7 +212,7 @@
     </div>
 
     <div>
-      <label for="selOpcao">Arquitetura Física de Borda (Tabela 8 / Seção 7.5):</label>
+      <label for="selOpcao">Arquitetura Física de Borda:</label>
       <select id="selOpcao" onchange="atualizarConfig()">
         <option value="1">Opção 1 — COTS Validada (Peplink + Jetson + RPi4)</option>
         <option value="2">Opção 2 — Integrada Industrial (Roteador + FPGA)</option>
@@ -285,7 +221,7 @@
     </div>
 
     <div>
-      <label for="selRota">Rota Emulada no Raspberry Pi (tc netem / Multi-WAN):</label>
+      <label for="selRota">Rota Emulada (tc netem / Multi-WAN):</label>
       <select id="selRota" onchange="atualizarConfig()">
         <option value="1">Rota 1 — Fibra + 4G/LTE Offshore (Simétrica)</option>
         <option value="2">Rota 2 — Satélite LEO Direto no RSV</option>
@@ -298,54 +234,84 @@
       </select>
     </div>
 
-    <div class="panel-title" style="margin-top:4px;">
+    <div class="panel-title" style="margin-top:2px;">
       <span>2. Injeção de Falhas (Tabela 5 · p. 23)</span>
     </div>
 
     <button id="btnFaultNone" class="btn-normal" onclick="injetarFalha('NONE')">
-      ✅ Operação Normal (Enlaces WAN + Vídeo Íntegros)
+      ✅ Operação Normal (Enlaces + Vídeo Íntegros)
     </button>
     <button id="btnFaultCmd" class="btn-fault" onclick="injetarFalha('FAULT_CMD_ONLY')">
-      ⚠️ Modo 1: Queda Só do Comando ↓ (Vídeo ↑ Continua Vivo)
+      ⚠️ Modo 1: Queda Só do Comando ↓ (Vídeo Vivo)
     </button>
     <button id="btnFaultVideo" class="btn-fault" onclick="injetarFalha('FAULT_VIDEO_FREEZE')">
-      ❄️ Modo 2: Imagem Congelada ↑ (Comando ↓ Continua Ativo)
+      ❄️ Modo 2: Imagem Congelada ↑ (Comando Ativo)
     </button>
     <button id="btnFaultWan" class="btn-fault" onclick="injetarFalha('FAULT_DUAL_WAN')">
-      🚨 Modo 3: Blackout Simultâneo Dual-WAN (→ Rota 8 em 1,50 s)
+      🚨 Modo 3: Blackout Dual-WAN (→ Rota 8 em 1,50 s)
     </button>
     <button id="btnFaultUmb" class="btn-fault" onclick="injetarFalha('FAULT_UMBILICAL_CUT')">
-      ✂️ Modo 4: Corte do Umbilical (→ ESP32 Embarcado Autônomo)
+      ✂️ Modo 4: Corte do Umbilical (→ ESP32 Autônomo)
     </button>
 
-    <div class="panel-title" style="margin-top:4px;">
+    <div class="panel-title" style="margin-top:2px;">
       <span>3. Retomada de Autoridade (Seção 6.1)</span>
     </div>
-    <p style="font-size:0.74rem; color:var(--text-muted);">
-      Regra da Tabela 5 (p. 23): após o disparo do temporizador de <b>1,50 s</b>, o retorno do túnel <b>não</b> move o ROV sozinho. Exige estabilidade por 3,0 s e confirmação humana explícita:
+    <p style="font-size:0.72rem; color:var(--text-muted);">
+      Após disparo do Watchdog de <b>1,50 s</b>, o ROV exige estabilidade de 3,0 s e clique humano explícito para devolver o controle ao OCC:
     </p>
     <button id="btnConfirmResume" class="btn-resume" onclick="confirmarRetomada()" disabled>
-      🔓 CONFIRMAR RETOMADA DE AUTORIDADE (OCC MACAÉ)
+      🔓 CONFIRMAR RETOMADA DE AUTORIDADE
     </button>
     <button class="btn-stale" onclick="injetarPacoteObsoleto()">
-      🛡️ Testar Filtro Anti-Replay (Injetar Pacote SEQ Antigo)
+      🛡️ Testar Anti-Replay (Pacote SEQ Obsoleto)
     </button>
   </div>
 
-  <!-- COLUNA CENTRAL: IDADE DO COMANDO VS. IDADE DA IMAGEM, ESTATÍSTICAS P50/P95 E CRONÔMETRO VISUAL -->
+  <!-- COLUNA CENTRAL: MEDIDOR REAL DE IDA E VOLTA (PC <-> ESP32), IDADE CMD/IMAGEM E CRONÔMETRO -->
   <div class="panel">
     <div class="panel-title">
-      <span>Monitoramento Separado: Idade do Comando (↓) vs. Idade da Imagem (↑)</span>
-      <span id="wanSplitLabel" style="font-size:0.75rem; color:#38bdf8;">↓ 5G/LTE | ↑ LEO</span>
+      <span>Tempo Real de Ida e Volta (PC → Celular → RPi → ESP32 → PC)</span>
+      <button id="btnAutoPing" style="width:auto; padding:3px 9px; font-size:0.72rem;" onclick="alternarPingContinuo()">
+        🔄 Auto-Ping (OFF)
+      </button>
+    </div>
+
+    <!-- DESTAQUE DO TEMPO DE IDA E VOLTA REAL + OUTPUT DO ESP32 -->
+    <div class="rtt-banner">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <span style="font-size:0.76rem; color:#bae6fd; font-weight:700;">RESPOSTA AO ÚLTIMO BOTÃO APERTADO NO COMPUTADOR:</span>
+        <span id="origemRespostaTag" style="font-size:0.72rem; color:#fde68a; font-weight:700;">AGUARDANDO CLIQUE</span>
+      </div>
+      <div class="rtt-metrics">
+        <div class="rtt-box">
+          <div class="kpi-label">Ida e Volta Total (Real PC↔ESP32)</div>
+          <div id="valIdaVoltaReal" class="kpi-val" style="color:#00ffcc;">-- ms</div>
+          <div id="subIdaVoltaStats" class="kpi-sub">Medido do clique até resposta</div>
+        </div>
+        <div class="rtt-box">
+          <div class="kpi-label">Trecho USB (RPi ↔ ESP32)</div>
+          <div id="valRttUsb" class="kpi-val" style="color:#38bdf8;">-- ms</div>
+          <div id="subEspProc" class="kpi-sub">Processamento ESP32: -- µs</div>
+        </div>
+        <div class="rtt-box">
+          <div class="kpi-label">Botão Recebido / Seq</div>
+          <div id="valBotaoEco" class="kpi-val" style="color:#fbbf24;">--</div>
+          <div id="subSeqEco" class="kpi-sub">SEQ #--</div>
+        </div>
+      </div>
+      <div id="espOutputLine" class="esp-output-line">
+        Output ESP32: Pressione qualquer botão direcional ou seta (W/A/S/D/Setas) para medir!
+      </div>
     </div>
 
     <div class="dual-age-box">
       <div class="age-card">
         <div style="display:flex; justify-content:space-between; align-items:baseline;">
           <span class="kpi-label">IDADE DO COMANDO NO ROV (↓)</span>
-          <span id="valIdadeCmd" style="font-size:1.35rem; font-weight:800; color:#34d399;">25.9 ms</span>
+          <span id="valIdadeCmd" style="font-size:1.25rem; font-weight:800; color:#34d399;">41.6 ms</span>
         </div>
-        <div class="kpi-sub" id="subIdadeCmd">Alvo Nominal ≤ 100 ms | Watchdog Rota 8 = 1500 ms</div>
+        <div class="kpi-sub" id="wanSplitLabel">Alvo ≤ 100 ms | Rota 8 em 1500 ms</div>
         <div class="age-bar-bg">
           <div id="barIdadeCmd" class="age-bar-fill" style="background:#10b981; width:15%;"></div>
         </div>
@@ -354,53 +320,50 @@
       <div class="age-card">
         <div style="display:flex; justify-content:space-between; align-items:baseline;">
           <span class="kpi-label">IDADE DA IMAGEM NO OCC (↑)</span>
-          <span id="valIdadeImg" style="font-size:1.35rem; font-weight:800; color:#38bdf8;">68.9 ms</span>
+          <span id="valIdadeImg" style="font-size:1.25rem; font-weight:800; color:#38bdf8;">108.6 ms</span>
         </div>
-        <div class="kpi-sub" id="subIdadeImg">Alvo Visual ≤ 150 ms | Congelamento &gt; 350 ms Bloqueia Avanço</div>
+        <div class="kpi-sub">Congelamento &gt; 350 ms Bloqueia Avanço</div>
         <div class="age-bar-bg">
           <div id="barIdadeImg" class="age-bar-fill" style="background:#00d4ff; width:35%;"></div>
         </div>
       </div>
     </div>
 
-    <!-- ESTATÍSTICAS EXIGIDAS NA SEÇÃO 7.6 (TABELA 14, P. 36): MEDIANA E P95 -->
     <div class="kpi-grid">
       <div class="kpi-card">
         <div class="kpi-label">RTT Mediana (P50)</div>
-        <div class="kpi-val" id="valRttMediana">74.2 ms</div>
+        <div class="kpi-val" id="valRttMediana">-- ms</div>
         <div class="kpi-sub">Janela Rolante (Tabela 14)</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">RTT Percentil 95 (P95)</div>
-        <div class="kpi-val" id="valRttP95" style="color:#fbbf24;">86.4 ms</div>
+        <div class="kpi-val" id="valRttP95" style="color:#fbbf24;">-- ms</div>
         <div class="kpi-sub">Cauda Estatística WAN</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">Latência Local Rota 8</div>
         <div class="kpi-val" id="valRota8" style="color:#34d399;">3.55 ms</div>
-        <div class="kpi-sub">Requisito Crítico &lt; 5,0 ms</div>
+        <div class="kpi-sub">Requisito &lt; 5,0 ms</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">Filtro Anti-Replay (Seq)</div>
-        <div class="kpi-val" id="valSeq">SEQ #104</div>
+        <div class="kpi-label">Filtro Anti-Replay</div>
+        <div class="kpi-val" id="valSeq">SEQ #0</div>
         <div class="kpi-sub" id="valSeqDrop">Descartados: 0 pkts</div>
       </div>
     </div>
 
-    <!-- GRÁFICO EM TEMPO REAL -->
-    <canvas id="chartLatencia" width="680" height="175"></canvas>
+    <canvas id="chartLatencia" width="680" height="150"></canvas>
 
-    <!-- ENSAIO DE LATÊNCIA VISUAL PONTA A PONTA (TABELA 14 - SEMANA 2) -->
     <div class="panel-title">
-      <span>Ensaio de Latência Visual Ponta a Ponta (Tabela 14 · Semana 2)</span>
-      <button style="width:auto; padding:4px 10px; font-size:0.74rem;" onclick="ativarWebcam()">📷 Ativar Câmera USB/Celular</button>
+      <span>Ensaio de Latência Visual Ponta a Ponta (Semana 2)</span>
+      <button style="width:auto; padding:3px 9px; font-size:0.72rem;" onclick="ativarWebcam()">📷 Ativar Câmera</button>
     </div>
     <div class="clock-cam-box">
       <div>
-        <div class="kpi-label" style="margin-bottom:4px;">CRONÔMETRO DE REFERÊNCIA (FILMAR COM A CÂMERA DO ROV):</div>
+        <div class="kpi-label" style="margin-bottom:4px;">CRONÔMETRO DE REFERÊNCIA (FILMAR C/ CÂMERA):</div>
         <div id="msClock" class="ms-counter">00:00.000</div>
-        <p style="font-size:0.72rem; color:var(--text-muted); margin-top:6px;">
-          Aponte a câmera conectada ao Raspberry Pi para este cronômetro. A diferença entre o número real e o exibido no quadro de vídeo ao lado comprova a <b>Idade Real da Imagem</b> perante a Banca!
+        <p style="font-size:0.70rem; color:var(--text-muted); margin-top:4px;">
+          Diferença entre o relógio real e o vídeo capturado comprova a latência visual.
         </p>
       </div>
       <div>
@@ -409,63 +372,68 @@
     </div>
   </div>
 
-  <!-- COLUNA DIREITA: TELEMETRIA FÍSICA (RPI4 CPU + ESP32 SENSORES E PROPULSORES) E LOG -->
+  <!-- COLUNA DIREITA: CONTROLE DE BOTÕES (D-PAD), SENSORES FICTÍCIOS DO ESP32 E EVENTOS -->
   <div class="panel">
     <div class="panel-title">
-      <span>4. Telemetria Física (RPi4 + ESP32)</span>
-      <span id="authTag" style="font-size:0.74rem; color:#34d399;">OCC_MACAE</span>
+      <span>4. Pilotagem do ROV (Botões ou Teclado)</span>
+      <span id="authTag" style="font-size:0.72rem; color:#34d399;">OCC_MACAE</span>
+    </div>
+
+    <div class="dpad-grid">
+      <button class="btn-ctrl" onclick="dispararBotao('SUBIR', 0, 0, -35, 0, this)">🔼 Subir (Q)</button>
+      <button class="btn-ctrl" onclick="dispararBotao('CIMA', 45, 0, 0, 0, this)">⬆️ Cima / Frente (W)</button>
+      <button class="btn-ctrl" onclick="dispararBotao('DESCER', 0, 0, 35, 0, this)">🔽 Descer (E)</button>
+      <button class="btn-ctrl" onclick="dispararBotao('ESQUERDA', 0, 0, 0, -30, this)">⬅️ Esquerda (A)</button>
+      <button class="btn-ctrl btn-stop" onclick="dispararBotao('PARAR', 0, 0, 0, 0, this)">⏹️ Parar (Espaço)</button>
+      <button class="btn-ctrl" onclick="dispararBotao('DIREITA', 0, 0, 0, 30, this)">➡️ Direita (D)</button>
+      <div></div>
+      <button class="btn-ctrl" onclick="dispararBotao('BAIXO', -35, 0, 0, 0, this)">⬇️ Baixo / Ré (S)</button>
+      <div></div>
+    </div>
+
+    <div class="panel-title">
+      <span>5. Sensores & Motores Virtuais do ESP32</span>
+      <span id="cpuTag" style="font-size:0.71rem; color:var(--text-muted);">RPi CPU: --%</span>
     </div>
 
     <div class="kpi-grid" style="grid-template-columns: 1fr 1fr;">
       <div class="kpi-card">
-        <div class="kpi-label">Carga CPU Raspberry Pi 4</div>
-        <div class="kpi-val" id="valCpu">8.4%</div>
-        <div class="kpi-sub">Entrada analítica: 10% (Seção 7.6)</div>
+        <div class="kpi-label">Profundidade Fictícia</div>
+        <div class="kpi-val" id="valDepth">18.50 m</div>
+        <div class="kpi-sub" id="valSpDepth">Setpoint Hover: 18.50 m</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">Temperatura SoC RPi4</div>
-        <div class="kpi-val" id="valTemp">46.2 °C</div>
-        <div class="kpi-sub">Monitoramento Térmico</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">Profundidade ROV (ESP32)</div>
-        <div class="kpi-val" id="valDepth">125.00 m</div>
-        <div class="kpi-sub" id="valSpDepth">Setpoint: 125.00 m</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">Rumo IMU / MPU6050</div>
+        <div class="kpi-label">Rumo Bússola Virtual</div>
         <div class="kpi-val" id="valHeading">142.0°</div>
-        <div class="kpi-sub">Malha PID Auto-Heading</div>
+        <div class="kpi-sub" id="valPitch">Inclinação Pitch: 0.0°</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Temp. Água Simulada</div>
+        <div class="kpi-val" id="valTempAgua">16.4 °C</div>
+        <div class="kpi-sub" id="valTempCpu">SoC RPi4: -- °C</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Bateria / Corrente Virtual</div>
+        <div class="kpi-val" id="valCorrente">1.8 A</div>
+        <div class="kpi-sub" id="valBateria">Tensão Pack: 15.20 V</div>
       </div>
     </div>
 
     <div class="kpi-card">
-      <div class="kpi-label" style="margin-bottom:6px;">Sinais PWM nos ESCs do ESP32 (1500 µs = Neutro / Fail-Safe):</div>
-      <div class="pwm-row"><span>Propulsor Bombordo (Pino 25):</span><strong id="pwm1">1500 µs</strong></div>
-      <div class="pwm-row"><span>Propulsor Boreste (Pino 26):</span><strong id="pwm2">1500 µs</strong></div>
-      <div class="pwm-row"><span>Propulsor Vertical Heave (Pino 27):</span><strong id="pwm3">1500 µs</strong></div>
-    </div>
-
-    <div>
-      <label>Comandos Manuais de Pilotagem (Testar Bloqueio sob Falha):</label>
-      <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px;">
-        <button onclick="enviarComandoManual(45, 0, 0)">⬆️ Avançar (+45%)</button>
-        <button onclick="enviarComandoManual(0, 0, 0)">⏹️ Parar (Neutro)</button>
-        <button onclick="enviarComandoManual(-35, 0, 0)">⬇️ Recuar (-35%)</button>
-      </div>
+      <div class="kpi-label" style="margin-bottom:5px;">PWM Simulado dos Propulsores no ESP32 (1500 µs = Neutro):</div>
+      <div class="pwm-row"><span>Propulsor Bombordo (Esq):</span><strong id="pwm1">1500 µs</strong></div>
+      <div class="pwm-row"><span>Propulsor Boreste (Dir):</span><strong id="pwm2">1500 µs</strong></div>
+      <div class="pwm-row"><span>Propulsor Vertical (Heave):</span><strong id="pwm3">1500 µs</strong></div>
     </div>
 
     <div class="panel-title">
-      <span>5. Diário de Eventos de Segurança (Failsafe)</span>
+      <span>6. Diário de Pacotes e Failsafe</span>
     </div>
     <div id="eventLog" class="log-list"></div>
   </div>
 </div>
 
 <script>
-  // ============================================================================
-  // ESTADO HÍBRIDO: CONECTA AO SERVIDOR PYTHON (PORTA 8080) OU RODA STANDALONE
-  // ============================================================================
   const ROTAS_LOCAL = {
     "1": { codigo: "Rota 1", wan_down: "WAN1_LTE", wan_up: "WAN1_LTE", d_down1: 30.0, d_up1: 30.0, d_down2: 27.5, d_up2: 27.5, jit: 8.0 },
     "2": { codigo: "Rota 2", wan_down: "WAN2_LEO", wan_up: "WAN2_LEO", d_down1: 55.0, d_up1: 60.0, d_down2: 44.0, d_up2: 48.0, jit: 18.0 },
@@ -478,10 +446,12 @@
   };
 
   let modoHttpAtivo = false;
+  let contadorPcReq = 0;
+  let histIdaVoltaReal = [];
   let histIdadeCmd = [];
   let histIdadeImg = [];
+  let pingContinuoTimer = null;
 
-  // Estado para execução standalone caso aberto via file://
   let stLocal = {
     opcao_hw: "1",
     rota_key: "4",
@@ -495,12 +465,19 @@
     inicio_recuo_ms: 0,
     seq_atual: 100,
     pacotes_descartados_seq: 0,
-    depth_m: 125.0,
-    sp_depth_m: 125.0,
+    depth_m: 18.5,
+    sp_depth_m: 18.5,
     heading_deg: 142.0,
+    pitch_deg: 0.0,
+    temp_agua_c: 16.4,
+    bateria_v: 15.2,
+    corrente_a: 1.8,
     cmd_surge: 0,
-    rtts: [74.5, 75.2, 73.8, 76.1],
-    eventos: [{ hora: new Date().toLocaleTimeString(), tipo: "BOOT", descricao: "Cockpit Ao Vivo Etapa 2 iniciado." }]
+    cmd_yaw: 0,
+    cmd_heave: 0,
+    output_acao: "PAIRANDO (NEUTRO 1500us)",
+    rtts: [130.0, 128.5, 133.2],
+    eventos: [{ hora: new Date().toLocaleTimeString(), tipo: "BOOT", descricao: "Cockpit Ao Vivo iniciado (modo standalone até conectar no HTTP 8080)." }]
   };
 
   function logLocal(tipo, descricao) {
@@ -509,19 +486,23 @@
   }
 
   async function enviarAcao(payload) {
+    const tInicioPc = performance.now();
     if (modoHttpAtivo) {
       try {
-        await fetch("/api/action", {
+        const resp = await fetch("/api/action", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload)
         });
-        return;
+        const dados = await resp.json();
+        const rttRealMs = +(performance.now() - tInicioPc).toFixed(2);
+        return { dados, rttRealMs };
       } catch (e) {
         modoHttpAtivo = false;
       }
     }
-    // Fallback Standalone
+
+    // Fallback Standalone (quando aberto diretamente via file:// sem servidor Python)
     const agora = performance.now();
     if (payload.action === "SET_CONFIG") {
       stLocal.opcao_hw = payload.opcao_hw;
@@ -543,22 +524,122 @@
         stLocal.autoridade_revogada = false;
         stLocal.estado_protecao = 0;
         stLocal.autoridade_ativa = "OCC_MACAE";
-        stLocal.cmd_surge = 0;
-        logLocal("CONFIRM_RESUME", "Autoridade devolvida ao OCC Macaé mediante confirmação explícita do operador!");
+        stLocal.cmd_surge = 0; stLocal.cmd_yaw = 0; stLocal.cmd_heave = 0;
+        logLocal("CONFIRM_RESUME", "Autoridade devolvida ao OCC Macaé!");
       }
     } else if (payload.action === "INJECT_STALE_PACKET") {
       stLocal.pacotes_descartados_seq += 1;
-      logLocal("SEQ_DROP", `Pacote atrasado (SEQ=${stLocal.seq_atual - 5}) descartado pelo filtro anti-replay!`);
+      logLocal("SEQ_DROP", `Pacote atrasado (SEQ=${stLocal.seq_atual - 5}) descartado!`);
     } else if (payload.action === "SEND_CMD") {
       stLocal.seq_atual += 1;
       if (!stLocal.autoridade_revogada && stLocal.falha_ativa === "NONE") {
         stLocal.cmd_surge = payload.surge;
+        stLocal.cmd_yaw = payload.yaw;
+        stLocal.cmd_heave = payload.heave;
         stLocal.ultimo_cmd_ms = agora;
+        stLocal.output_acao = `${payload.botao} -> SURGE=${payload.surge}% HEAVE=${payload.heave}% YAW=${payload.yaw}%`;
+        logLocal("CMD_LOCAL", `Botão ${payload.botao}: ${stLocal.output_acao}`);
       } else {
-        logLocal("CMD_BLOCKED", "Comando manual bloqueado: autoridade remota revogada ou vídeo congelado!");
+        stLocal.output_acao = `BLOQUEADO (${stLocal.falha_ativa !== "NONE" ? stLocal.falha_ativa : "FAILSAFE"})`;
+        logLocal("CMD_BLOCKED", `Botão ${payload.botao} bloqueado!`);
       }
     }
+    const rttRealMs = +(performance.now() - tInicioPc).toFixed(2);
+    return {
+      dados: {
+        ok: true,
+        pc_req_id: payload.pc_req_id,
+        seq: stLocal.seq_atual,
+        origem_resposta: "STANDALONE_NAVEGADOR",
+        rtt_usb_esp32_ms: 0.0,
+        esp_proc_us: 0,
+        botao: payload.botao || "CMD",
+        output_acao: stLocal.output_acao
+      },
+      rttRealMs
+    };
   }
+
+  async function dispararBotao(botao, surge, sway, heave, yaw, btnElem) {
+    if (btnElem) {
+      btnElem.classList.add("pressed");
+      setTimeout(() => btnElem.classList.remove("pressed"), 180);
+    }
+    contadorPcReq += 1;
+    const reqId = contadorPcReq;
+    const { dados, rttRealMs } = await enviarAcao({
+      action: "SEND_CMD",
+      pc_req_id: reqId,
+      botao,
+      surge,
+      sway,
+      heave,
+      yaw
+    });
+
+    atualizarPainelIdaVolta(dados, rttRealMs);
+  }
+
+  function atualizarPainelIdaVolta(dados, rttRealMs) {
+    if (!dados) return;
+    histIdaVoltaReal.push(rttRealMs);
+    if (histIdaVoltaReal.length > 30) histIdaVoltaReal.shift();
+
+    const soma = histIdaVoltaReal.reduce((a, b) => a + b, 0);
+    const media = (soma / histIdaVoltaReal.length).toFixed(1);
+    const min = Math.min(...histIdaVoltaReal).toFixed(1);
+    const max = Math.max(...histIdaVoltaReal).toFixed(1);
+
+    document.getElementById("valIdaVoltaReal").textContent = `${rttRealMs.toFixed(1)} ms`;
+    document.getElementById("subIdaVoltaStats").textContent = `Média: ${media} ms (Mín ${min} / Máx ${max})`;
+
+    const origem = dados.origem_resposta || "DESCONHECIDO";
+    const tag = document.getElementById("origemRespostaTag");
+    tag.textContent = origem === "ESP32_FISICO_USB"
+      ? "✅ MEDIDO COM ESP32 REAL (USB)"
+      : (origem === "CANAL_BLOQUEADO" ? "🚨 BLOQUEADO NA ROTA" : "🖥️ MODO EMULADOR / SEM PLACA USB");
+    tag.style.color = origem === "ESP32_FISICO_USB" ? "#34d399" : (origem === "CANAL_BLOQUEADO" ? "#fca5a5" : "#fbbf24");
+
+    const rttUsb = Number(dados.rtt_usb_esp32_ms || 0).toFixed(2);
+    document.getElementById("valRttUsb").textContent = origem === "ESP32_FISICO_USB" ? `${rttUsb} ms` : "N/D";
+    document.getElementById("subEspProc").textContent = `Processamento ESP32: ${dados.esp_proc_us || 0} µs`;
+    document.getElementById("valBotaoEco").textContent = dados.botao || "--";
+    document.getElementById("subSeqEco").textContent = `SEQ #${dados.seq || "--"}`;
+
+    const outBox = document.getElementById("espOutputLine");
+    outBox.textContent = `Output ESP32: ${dados.output_acao || "--"}`;
+    outBox.style.borderLeftColor = origem === "CANAL_BLOQUEADO" ? "#ef4444" : "#10b981";
+    outBox.style.color = origem === "CANAL_BLOQUEADO" ? "#fecaca" : "#a7f3d0";
+  }
+
+  function alternarPingContinuo() {
+    const btn = document.getElementById("btnAutoPing");
+    if (pingContinuoTimer) {
+      clearInterval(pingContinuoTimer);
+      pingContinuoTimer = null;
+      btn.textContent = "🔄 Auto-Ping (OFF)";
+      btn.style.background = "";
+    } else {
+      btn.textContent = "🟢 Auto-Ping (2 Hz ON)";
+      btn.style.background = "#065f46";
+      pingContinuoTimer = setInterval(() => {
+        dispararBotao("PING_AUTO", stLocal.cmd_surge || 0, 0, stLocal.cmd_heave || 0, stLocal.cmd_yaw || 0, null);
+      }, 500);
+    }
+  }
+
+  // Suporte a setas do teclado e W/A/S/D/Q/E/Espaço para controlar como um joystick!
+  document.addEventListener("keydown", (ev) => {
+    if (ev.repeat || ["INPUT", "SELECT", "TEXTAREA"].includes(ev.target.tagName)) return;
+    const k = ev.key.toLowerCase();
+    if (k === "w" || ev.key === "ArrowUp")    { ev.preventDefault(); dispararBotao("CIMA", 45, 0, 0, 0, null); }
+    else if (k === "s" || ev.key === "ArrowDown")  { ev.preventDefault(); dispararBotao("BAIXO", -35, 0, 0, 0, null); }
+    else if (k === "a" || ev.key === "ArrowLeft")  { ev.preventDefault(); dispararBotao("ESQUERDA", 0, 0, 0, -30, null); }
+    else if (k === "d" || ev.key === "ArrowRight") { ev.preventDefault(); dispararBotao("DIREITA", 0, 0, 0, 30, null); }
+    else if (k === "q") { dispararBotao("SUBIR", 0, 0, -35, 0, null); }
+    else if (k === "e") { dispararBotao("DESCER", 0, 0, 35, 0, null); }
+    else if (k === " ") { ev.preventDefault(); dispararBotao("PARAR", 0, 0, 0, 0, null); }
+  });
 
   function atualizarConfig() {
     const opcao_hw = document.getElementById("selOpcao").value;
@@ -566,22 +647,9 @@
     document.getElementById("hwTag").textContent = "Opção " + opcao_hw;
     enviarAcao({ action: "SET_CONFIG", opcao_hw, rota, cenario_video: "elev" });
   }
-
-  function injetarFalha(fault) {
-    enviarAcao({ action: "SET_FAULT", fault });
-  }
-
-  function confirmarRetomada() {
-    enviarAcao({ action: "CONFIRM_RESUME" });
-  }
-
-  function injetarPacoteObsoleto() {
-    enviarAcao({ action: "INJECT_STALE_PACKET" });
-  }
-
-  function enviarComandoManual(surge, sway, heave) {
-    enviarAcao({ action: "SEND_CMD", surge, sway, heave, yaw: 0 });
-  }
+  function injetarFalha(fault) { enviarAcao({ action: "SET_FAULT", fault }); }
+  function confirmarRetomada() { enviarAcao({ action: "CONFIRM_RESUME" }); }
+  function injetarPacoteObsoleto() { enviarAcao({ action: "INJECT_STALE_PACKET" }); }
 
   function passoStandalone() {
     const agora = performance.now();
@@ -595,7 +663,6 @@
     if (stLocal.falha_ativa === "NONE") {
       stLocal.ultimo_cmd_ms = agora;
       stLocal.ultimo_video_ms = agora;
-      stLocal.seq_atual += 1;
       if (stLocal.inicio_estavel_ms === 0) stLocal.inicio_estavel_ms = agora;
     } else if (stLocal.falha_ativa === "FAULT_CMD_ONLY") {
       stLocal.ultimo_video_ms = agora;
@@ -615,7 +682,6 @@
       if (stLocal.rtts.length > 60) stLocal.rtts.shift();
     }
 
-    // FSM Tabela 5 (p. 23)
     if (stLocal.falha_ativa === "FAULT_UMBILICAL_CUT") {
       stLocal.autoridade_revogada = true;
       stLocal.estado_protecao = 3;
@@ -624,7 +690,7 @@
       if (!stLocal.autoridade_revogada) {
         stLocal.autoridade_revogada = true;
         stLocal.inicio_recuo_ms = agora;
-        logLocal("WATCHDOG_1500MS", "Watchdog 1,50 s vencido! Comandos invalidados e Rota 8 assumiu o ROV.");
+        logLocal("WATCHDOG_1500MS", "Watchdog 1,50 s vencido! Rota 8 assumiu o ROV.");
       }
       stLocal.estado_protecao = 2;
       stLocal.autoridade_ativa = "CONTROLADOR_LOCAL_ROTA8";
@@ -638,7 +704,7 @@
         if (stLocal.estado_protecao !== 4) {
           stLocal.estado_protecao = 4;
           stLocal.autoridade_ativa = "AGUARDANDO_CONFIRMACAO_OPERADOR";
-          logLocal("READY_FOR_RESUME", "Link estável por 3,0 s. Aguardando confirmação explícita do operador!");
+          logLocal("READY_FOR_RESUME", "Link estável 3,0 s. Aguardando confirmação do operador!");
         }
       } else if (!stLocal.autoridade_revogada) {
         stLocal.estado_protecao = 0;
@@ -646,12 +712,21 @@
       }
     }
 
+    const sOut = (stLocal.estado_protecao === 0) ? stLocal.cmd_surge : (stLocal.estado_protecao === 2 && (agora - stLocal.inicio_recuo_ms < 4500) ? -35 : 0);
+    const yOut = (stLocal.estado_protecao === 0) ? stLocal.cmd_yaw : 0;
+    const hOut = (stLocal.estado_protecao === 0) ? stLocal.cmd_heave : 0;
+    stLocal.depth_m = +Math.max(0, stLocal.depth_m + hOut * 0.002).toFixed(2);
+    stLocal.heading_deg = +((stLocal.heading_deg + yOut * 0.08 + 360) % 360).toFixed(1);
+    stLocal.corrente_a = +(1.8 + (Math.abs(sOut) + Math.abs(yOut) + Math.abs(hOut)) * 0.14).toFixed(1);
+    stLocal.bateria_v = +(15.3 - stLocal.corrente_a * 0.03).toFixed(2);
+
     const sorted = [...stLocal.rtts].sort((a, b) => a - b);
     const med = sorted[Math.floor(sorted.length / 2)] || 0;
     const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] || 0;
-    const sOut = (stLocal.estado_protecao === 0) ? stLocal.cmd_surge : (stLocal.estado_protecao === 2 && (agora - stLocal.inicio_recuo_ms < 4500) ? -35 : 0);
 
     return {
+      esp32_conectado: false,
+      esp32_porta: null,
       opcao_hw: stLocal.opcao_hw,
       rota_key: stLocal.rota_key,
       wan_down: r.wan_down,
@@ -670,14 +745,27 @@
       depth_m: stLocal.depth_m,
       sp_depth_m: stLocal.sp_depth_m,
       heading_deg: stLocal.heading_deg,
-      pwm_us: [1500 + sOut * 4, 1500 + sOut * 4, 1500],
-      rpi_cpu_pct: +(8.4 + Math.random() * 1.4).toFixed(1),
-      rpi_temp_c: +(45.5 + Math.random() * 0.8).toFixed(1),
+      pitch_deg: +(-sOut * 0.08).toFixed(1),
+      temp_agua_c: +(18.0 - stLocal.depth_m * 0.04).toFixed(1),
+      bateria_v: stLocal.bateria_v,
+      corrente_a: stLocal.corrente_a,
+      pwm_us: [1500 + (sOut + yOut) * 4, 1500 + (sOut - yOut) * 4, 1500 + hOut * 4],
+      rpi_cpu_pct: +(8.4 + Math.random() * 1.1).toFixed(1),
+      rpi_temp_c: 46.0,
       eventos: stLocal.eventos
     };
   }
 
   function renderizarEstado(st) {
+    const espBadge = document.getElementById("espBadge");
+    if (st.esp32_conectado) {
+      espBadge.className = "badge badge-conn";
+      espBadge.textContent = `ESP32 USB CONECTADO (${st.esp32_porta})`;
+    } else {
+      espBadge.className = "badge badge-warn";
+      espBadge.textContent = "ESP32 USB: EMULADOR HIL INTERNO";
+    }
+
     document.getElementById("wanSplitLabel").textContent = `↓ ${st.wan_down} | ↑ ${st.wan_up}`;
     document.getElementById("valIdadeCmd").textContent = `${st.idade_comando_ms} ms`;
     document.getElementById("valIdadeImg").textContent = `${st.idade_imagem_ms} ms`;
@@ -698,34 +786,34 @@
     document.getElementById("valSeq").textContent = `SEQ #${st.seq_atual}`;
     document.getElementById("valSeqDrop").textContent = `Descartados: ${st.pacotes_descartados_seq} pkts`;
 
-    document.getElementById("valCpu").textContent = `${st.rpi_cpu_pct}%`;
-    document.getElementById("valTemp").textContent = `${st.rpi_temp_c} °C`;
+    document.getElementById("cpuTag").textContent = `RPi CPU: ${st.rpi_cpu_pct}%`;
+    document.getElementById("valTempCpu").textContent = `SoC RPi4: ${st.rpi_temp_c} °C`;
     document.getElementById("valDepth").textContent = `${Number(st.depth_m).toFixed(2)} m`;
-    document.getElementById("valSpDepth").textContent = `Setpoint: ${Number(st.sp_depth_m).toFixed(2)} m`;
+    document.getElementById("valSpDepth").textContent = `Setpoint Hover: ${Number(st.sp_depth_m).toFixed(2)} m`;
     document.getElementById("valHeading").textContent = `${Number(st.heading_deg).toFixed(1)}°`;
+    document.getElementById("valPitch").textContent = `Inclinação Pitch: ${Number(st.pitch_deg || 0).toFixed(1)}°`;
+    document.getElementById("valTempAgua").textContent = `${Number(st.temp_agua_c || 16.4).toFixed(1)} °C`;
+    document.getElementById("valCorrente").textContent = `${Number(st.corrente_a || 1.8).toFixed(1)} A`;
+    document.getElementById("valBateria").textContent = `Tensão Pack: ${Number(st.bateria_v || 15.2).toFixed(2)} V`;
     document.getElementById("authTag").textContent = st.autoridade_ativa;
 
     document.getElementById("pwm1").textContent = `${st.pwm_us[0]} µs`;
     document.getElementById("pwm2").textContent = `${st.pwm_us[1]} µs`;
     document.getElementById("pwm3").textContent = `${st.pwm_us[2]} µs`;
 
-    // Badges de estado FSM
     const fsmBadge = document.getElementById("fsmBadge");
     const nomesEstados = {
-      0: "ESTADO 0: OPERAÇÃO REMOTA NOMINAL (OCC MACAÉ)",
-      1: "ESTADO 1: DEGRADAÇÃO (CONGELA AVANÇO + AUTO-DEPTH)",
-      2: "ESTADO 2: FAILSAFE ROTA 8 (< 5 ms) · RECUO CURTO + HOVER",
-      3: "ESTADO 3: CONTINGÊNCIA PROLONGADA / ESP32 AUTÔNOMO",
-      4: "ESTADO 4: LINK ESTÁVEL — AGUARDANDO CONFIRMAÇÃO DO OPERADOR"
+      0: "ESTADO 0: OCC MACAÉ NOMINAL",
+      1: "ESTADO 1: DEGRADAÇÃO (HOVER)",
+      2: "ESTADO 2: FAILSAFE ROTA 8 (< 5 ms)",
+      3: "ESTADO 3: ESP32 AUTÔNOMO LOCAL",
+      4: "ESTADO 4: AGUARDANDO CONFIRMAÇÃO"
     };
     fsmBadge.className = `badge badge-state-${st.estado_protecao}`;
     fsmBadge.textContent = nomesEstados[st.estado_protecao] || "ESTADO DESCONHECIDO";
 
-    // Habilita botão de retomada explícita quando link está estável após revogação
-    const btnResume = document.getElementById("btnConfirmResume");
-    btnResume.disabled = !(st.autoridade_revogada && st.falha_ativa === "NONE");
+    document.getElementById("btnConfirmResume").disabled = !(st.autoridade_revogada && st.falha_ativa === "NONE");
 
-    // Destaca botão de falha ativo
     const mapaBotoes = {
       "FAULT_CMD_ONLY": "btnFaultCmd",
       "FAULT_VIDEO_FREEZE": "btnFaultVideo",
@@ -739,18 +827,12 @@
       document.getElementById(mapaBotoes[st.falha_ativa]).classList.add("active");
     }
 
-    // Atualiza histórico do gráfico
     histIdadeCmd.push(Math.min(1600, st.idade_comando_ms));
     histIdadeImg.push(Math.min(1600, st.idade_imagem_ms));
-    if (histIdadeCmd.length > 90) {
-      histIdadeCmd.shift();
-      histIdadeImg.shift();
-    }
+    if (histIdadeCmd.length > 90) { histIdadeCmd.shift(); histIdadeImg.shift(); }
     desenharGrafico();
 
-    // Eventos
-    const logContainer = document.getElementById("eventLog");
-    logContainer.innerHTML = (st.eventos || []).map(ev =>
+    document.getElementById("eventLog").innerHTML = (st.eventos || []).map(ev =>
       `<div class="log-item"><span style="color:#38bdf8;">[${ev.hora}]</span> <b>${ev.tipo}:</b> ${ev.descricao}</div>`
     ).join("");
   }
@@ -758,11 +840,9 @@
   function desenharGrafico() {
     const canvas = document.getElementById("chartLatencia");
     const ctx = canvas.getContext("2d");
-    const w = canvas.width;
-    const h = canvas.height;
+    const w = canvas.width, h = canvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    // Linhas de referência (100 ms comando, 350 ms congelamento vídeo, 1500 ms watchdog)
     const maxVal = Math.max(400, ...histIdadeCmd, ...histIdadeImg);
     const y100 = h - (100 / maxVal) * (h - 24) - 10;
     ctx.strokeStyle = "rgba(16, 185, 129, 0.28)";
@@ -772,14 +852,13 @@
     const desenharSerie = (dados, cor) => {
       if (dados.length < 2) return;
       ctx.strokeStyle = cor;
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = 2.1;
       ctx.setLineDash([]);
       ctx.beginPath();
       dados.forEach((v, i) => {
         const x = (i / 89) * (w - 20) + 10;
         const y = h - (v / maxVal) * (h - 24) - 10;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
       });
       ctx.stroke();
     };
@@ -791,10 +870,9 @@
     ctx.font = "11px sans-serif";
     ctx.fillText("▬ Idade do Comando (↓)", 12, 16);
     ctx.fillStyle = "#00d4ff";
-    ctx.fillText("▬ Idade da Imagem de Vídeo (↑)", 170, 16);
+    ctx.fillText("▬ Idade da Imagem (↑)", 170, 16);
   }
 
-  // Loop de telemetria a 10 Hz
   setInterval(async () => {
     try {
       const resp = await fetch("/api/state", { cache: "no-store" });
@@ -803,7 +881,7 @@
         modoHttpAtivo = true;
         const b = document.getElementById("connBadge");
         b.className = "badge badge-conn";
-        b.textContent = "CONECTADO AO GATEWAY RPI4 (HTTP 8080)";
+        b.textContent = "CONECTADO AO GATEWAY HTTP";
         renderizarEstado(dados);
         return;
       }
@@ -812,11 +890,10 @@
     }
     const b = document.getElementById("connBadge");
     b.className = "badge badge-local";
-    b.textContent = "SIMULAÇÃO LOCAL AUTÔNOMA (STANDALONE)";
+    b.textContent = "SIMULAÇÃO LOCAL AUTÔNOMA";
     renderizarEstado(passoStandalone());
   }, 100);
 
-  // Cronômetro visual de milissegundos (60 fps) para medição Glass-to-Glass da Semana 2
   function atualizarCronometroVisual() {
     const agora = performance.now();
     const seg = Math.floor(agora / 1000) % 60;
