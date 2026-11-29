@@ -36,6 +36,8 @@ $NomesArquivos = @(
     "rpi_servidor_borda.py",
     "cockpit_occ_windows.html",
     "configurar_cabo_direto_rpi.sh",
+    "configurar_wireguard_rpi.sh",
+    "wg_kernel_ctl.py",
     "configurar_tc_netem_rpi.sh",
     "ARQUITETURA_CABO_CELULAR_WINDOWS.md",
     "GLOSSARIO_DIDATICO_SIGLAS_E_TERMOS.md"

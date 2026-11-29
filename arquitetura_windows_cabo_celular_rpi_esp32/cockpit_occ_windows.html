@@ -329,6 +329,7 @@
   </div>
   <div class="badges">
     <span id="rpiBadge" class="badge b-info">RPi 3: Conectando...</span>
+    <span id="wgBadge" class="badge b-info">🔒 WireGuard: Verificando...</span>
     <span id="routeBadge" class="badge b-info">Rota 4: Cabo + Satélite</span>
     <span id="usbBadge" class="badge b-warn">ESP32: Verificando...</span>
     <span id="fsmBadge" class="badge b-ok">Estado 0: Normal</span>
@@ -359,6 +360,14 @@
           <div id="lblWifiStatus" class="link-sub">Verificando Wi-Fi do Celular 1...</div>
         </div>
         <div id="lblWifiRate" class="link-rate">0 KB/s</div>
+      </div>
+
+      <div id="cardWg" class="link-card down">
+        <div>
+          <div class="link-title" style="color:#c084fc;">🔐 Túnel VPN WireGuard (wg0)</div>
+          <div id="lblWgStatus" class="link-sub">Verificando túnel criptografado 10.88.0.2...</div>
+        </div>
+        <div id="lblWgRate" class="link-rate">0 KB/s</div>
       </div>
 
       <div id="cardCamUsb" class="link-card down">
@@ -395,6 +404,11 @@
     <div id="flowSummary" class="flow-summary">
       <b>Agora:</b> Comando pelo <b>Cabo RJ45</b> &middot; Vídeo pelo <b>Satélite Wi-Fi</b>
     </div>
+
+    <label class="switch-row">
+      <input type="checkbox" id="chkUsarWireguard" checked onchange="alternarWireguard()" />
+      <span>🔒 Criptografar tráfego via VPN WireGuard (10.88.0.2 &middot; ChaCha20)</span>
+    </label>
 
     <label class="switch-row">
       <input type="checkbox" id="chkEmularOffshore" onchange="alternarEmulacaoOffshore()" />
@@ -574,9 +588,10 @@
 
   let estadoRpi = {
     modo_rota: "ROTA_4_ASSIMETRICA",
-    cabo_up: false, wifi_up: false,
-    cabo_ctrl_url: null, wifi_ctrl_url: null,
-    cabo_vid_url: null, wifi_vid_url: null,
+    usar_wireguard: true,
+    cabo_up: false, wifi_up: false, wg_up: false,
+    cabo_ctrl_url: null, wifi_ctrl_url: null, wg_ctrl_url: null,
+    cabo_vid_url: null, wifi_vid_url: null, wg_vid_url: null,
     url_ip_webcam_sugerida: "http://192.168.42.129:8080/video",
     url_larix_srt_usb: "srt://192.168.42.1:9000",
     cam_usb_ip_celular: null
@@ -584,6 +599,10 @@
 
   let failoverLocalCaboCaiu = false;
   let ultimoProbeCaboMs = 0;
+  let ultimoProbeRotasMs = 0;
+  let wgAlcanceWin = INITIAL_CTRL_BASE.includes("10.88.0.");
+  let caboAlcanceWin = INITIAL_CTRL_BASE.includes("192.168.50.");
+  let wifiAlcanceWin = !INITIAL_CTRL_BASE.includes("192.168.50.") && !INITIAL_CTRL_BASE.includes("10.88.0.") && !INITIAL_CTRL_BASE.includes("127.0.0.1");
   let videoAtivoUi = false;
   let videoStreamSrcAtual = "";
   let urlInicialPreenchida = false;
@@ -606,40 +625,90 @@
     return [p50, p95];
   }
 
+  function marcarAlcanceUrl(baseUrl, ok) {
+    if (!baseUrl) return;
+    if (estadoRpi.wg_ctrl_url && baseUrl === estadoRpi.wg_ctrl_url) wgAlcanceWin = ok;
+    if (estadoRpi.cabo_ctrl_url && baseUrl === estadoRpi.cabo_ctrl_url) caboAlcanceWin = ok;
+    if (estadoRpi.wifi_ctrl_url && baseUrl === estadoRpi.wifi_ctrl_url) wifiAlcanceWin = ok;
+  }
+
+  function sondarAlcanceRotas(agoraMs) {
+    if (agoraMs - ultimoProbeRotasMs < 2200) return;
+    ultimoProbeRotasMs = agoraMs;
+
+    if (estadoRpi.wg_up && estadoRpi.wg_ctrl_url) {
+      fetchComTimeout(`${estadoRpi.wg_ctrl_url}/api/state`, { cache: "no-store" }, 350)
+        .then(r => {
+          wgAlcanceWin = !!r.ok;
+          if (r.ok && estadoRpi.modo_rota === "AUTO_SDWAN") failoverLocalCaboCaiu = false;
+        })
+        .catch(() => { wgAlcanceWin = false; });
+    } else {
+      wgAlcanceWin = false;
+    }
+
+    if (estadoRpi.cabo_up && estadoRpi.cabo_ctrl_url) {
+      fetchComTimeout(`${estadoRpi.cabo_ctrl_url}/api/state`, { cache: "no-store" }, 350)
+        .then(r => {
+          caboAlcanceWin = !!r.ok;
+          if (r.ok && estadoRpi.modo_rota === "AUTO_SDWAN") failoverLocalCaboCaiu = false;
+        })
+        .catch(() => { caboAlcanceWin = false; });
+    } else {
+      caboAlcanceWin = false;
+    }
+
+    if (estadoRpi.wifi_up && estadoRpi.wifi_ctrl_url) {
+      fetchComTimeout(`${estadoRpi.wifi_ctrl_url}/api/state`, { cache: "no-store" }, 350)
+        .then(r => { wifiAlcanceWin = !!r.ok; })
+        .catch(() => { wifiAlcanceWin = false; });
+    } else {
+      wifiAlcanceWin = false;
+    }
+  }
+
   function obterAlvoControle() {
     const modo = estadoRpi.modo_rota || "ROTA_4_ASSIMETRICA";
-    const cabo = estadoRpi.cabo_up && estadoRpi.cabo_ctrl_url ? estadoRpi.cabo_ctrl_url : null;
-    const wifi = estadoRpi.wifi_up && estadoRpi.wifi_ctrl_url ? estadoRpi.wifi_ctrl_url : null;
+    const prefWg = estadoRpi.usar_wireguard !== false;
+    const wg = (prefWg && estadoRpi.wg_up && estadoRpi.wg_ctrl_url && wgAlcanceWin) ? estadoRpi.wg_ctrl_url : null;
+    const cabo = (estadoRpi.cabo_up && estadoRpi.cabo_ctrl_url && caboAlcanceWin) ? estadoRpi.cabo_ctrl_url : null;
+    const wifi = (estadoRpi.wifi_up && estadoRpi.wifi_ctrl_url && wifiAlcanceWin) ? estadoRpi.wifi_ctrl_url : null;
+    const primCabo = wg || cabo;
+    const primVia = wg ? "WIREGUARD" : "CABO";
+    const caboBruto = (estadoRpi.cabo_up && estadoRpi.cabo_ctrl_url) ? estadoRpi.cabo_ctrl_url : null;
+    const wifiBruto = (estadoRpi.wifi_up && estadoRpi.wifi_ctrl_url) ? estadoRpi.wifi_ctrl_url : null;
 
     if (modo === "ROTA_2") {
-      if (wifi) return { base: wifi, via: "WIFI", reserva: cabo };
-      if (cabo) return { base: cabo, via: "CABO", reserva: null };
+      if (wifi) return { base: wifi, via: "WIFI", reserva: primCabo || caboBruto };
+      if (primCabo) return { base: primCabo, via: primVia, reserva: wifiBruto };
     } else if (modo === "AUTO_SDWAN") {
-      if (!failoverLocalCaboCaiu && cabo) {
-        return { base: cabo, via: "CABO", reserva: wifi };
+      if (!failoverLocalCaboCaiu && primCabo) {
+        return { base: primCabo, via: primVia, reserva: wifi || (wg ? cabo : null) };
       }
       if (wifi) {
-        return { base: wifi, via: (failoverLocalCaboCaiu || !cabo) ? "WIFI_FAILOVER" : "WIFI", reserva: cabo };
+        return { base: wifi, via: (failoverLocalCaboCaiu || !primCabo) ? "WIFI_FAILOVER" : "WIFI", reserva: primCabo || caboBruto };
       }
-      if (cabo) return { base: cabo, via: "CABO", reserva: null };
+      if (primCabo) return { base: primCabo, via: primVia, reserva: null };
     } else {
-      // ROTA_1 ou ROTA_4_ASSIMETRICA priorizam Cabo Direto p/ comandos
-      if (cabo) return { base: cabo, via: "CABO", reserva: null };
-      if (wifi) return { base: wifi, via: "WIFI", reserva: null };
+      // ROTA_1 ou ROTA_4_ASSIMETRICA priorizam WireGuard / Cabo Direto p/ comandos
+      if (primCabo) return { base: primCabo, via: primVia, reserva: wifi || (wg ? cabo : null) };
+      if (wifi) return { base: wifi, via: "WIFI", reserva: caboBruto };
     }
-    return { base: INITIAL_CTRL_BASE, via: "PADRAO", reserva: wifi || cabo };
+    return { base: INITIAL_CTRL_BASE, via: "PADRAO", reserva: caboBruto || wifiBruto };
   }
 
   function obterUrlVideoDesejada() {
     const modo = estadoRpi.modo_rota || "ROTA_4_ASSIMETRICA";
-    const caboVid = estadoRpi.cabo_up && estadoRpi.cabo_vid_url ? estadoRpi.cabo_vid_url : null;
-    const wifiVid = estadoRpi.wifi_up && estadoRpi.wifi_vid_url ? estadoRpi.wifi_vid_url : null;
+    const prefWg = estadoRpi.usar_wireguard !== false;
+    const wgVid = (prefWg && estadoRpi.wg_up && estadoRpi.wg_vid_url && wgAlcanceWin) ? estadoRpi.wg_vid_url : null;
+    const caboVid = (estadoRpi.cabo_up && estadoRpi.cabo_vid_url && caboAlcanceWin) ? estadoRpi.cabo_vid_url : null;
+    const wifiVid = (estadoRpi.wifi_up && estadoRpi.wifi_vid_url && wifiAlcanceWin) ? estadoRpi.wifi_vid_url : null;
 
     if (modo === "ROTA_1") {
-      return caboVid || wifiVid || `${INITIAL_VID_BASE}/video_feed`;
+      return wgVid || caboVid || wifiVid || `${INITIAL_VID_BASE}/video_feed`;
     }
-    // ROTA_2, ROTA_4_ASSIMETRICA e AUTO_SDWAN sobem o vídeo pelo Celular Satélite (wlan0)
-    return wifiVid || caboVid || `${INITIAL_VID_BASE}/video_feed`;
+    // ROTA_2, ROTA_4_ASSIMETRICA e AUTO_SDWAN sobem o vídeo pelo Celular Satélite se alcançável no Windows
+    return wifiVid || wgVid || caboVid || `${INITIAL_VID_BASE}/video_feed`;
   }
 
   async function fetchComTimeout(url, opts, timeoutMs) {
@@ -661,15 +730,17 @@
     const bodyFinal = (viaTag) => JSON.stringify({ ...payload, via: viaTag });
 
     try {
-      const timeoutMs = (estadoRpi.modo_rota === "AUTO_SDWAN" && alvo.reserva) ? 420 : 1400;
+      const timeoutMs = (estadoRpi.modo_rota === "AUTO_SDWAN" && alvo.reserva) ? 420 : 1000;
       const r = await fetchComTimeout(`${alvo.base}/api/action`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: bodyFinal(alvo.via)
       }, timeoutMs);
+      marcarAlcanceUrl(alvo.base, true);
       const data = await r.json();
       return { data, rttTotalMs: +(performance.now() - t0).toFixed(1) };
     } catch (_) {
+      marcarAlcanceUrl(alvo.base, false);
       if (alvo.reserva && alvo.reserva !== alvo.base) {
         if (estadoRpi.modo_rota === "AUTO_SDWAN" && alvo.via === "CABO") {
           failoverLocalCaboCaiu = true;
@@ -681,10 +752,13 @@
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: bodyFinal(viaRes)
-          }, 1200);
+          }, 950);
+          marcarAlcanceUrl(alvo.reserva, true);
           const data2 = await r2.json();
           return { data: data2, rttTotalMs: +(performance.now() - t1).toFixed(1) };
-        } catch (__) {}
+        } catch (__) {
+          marcarAlcanceUrl(alvo.reserva, false);
+        }
       }
       return { data: { ok: false, origem: "OFFLINE" }, rttTotalMs: 0 };
     }
@@ -697,6 +771,12 @@
       modo_rota,
       emular_atraso_offshore: document.getElementById("chkEmularOffshore").checked
     });
+  }
+
+  function alternarWireguard() {
+    const usar = document.getElementById("chkUsarWireguard").checked;
+    estadoRpi.usar_wireguard = usar;
+    apiPost({ action: "SET_ROUTE", usar_wireguard: usar });
   }
 
   function alternarEmulacaoOffshore() {
@@ -873,6 +953,15 @@
 
       if (data.origem === "OFFLINE") {
         atualizarBannerEstado(2, true);
+      } else if (!data.ok) {
+        if (data.leds) atualizarEspelhoLeds(data.leds);
+        const box = document.getElementById("statusBanner");
+        box.style.borderLeftColor = "#f59e0b";
+        box.style.background = "rgba(245,158,11,0.16)";
+        box.style.color = "#fef3c7";
+        document.getElementById("bannerTitulo").textContent = "⚠️ Comando não aplicado no ESP32";
+        document.getElementById("bannerTexto").textContent =
+          data.output_acao || `Verifique a porta USB do ESP32 (${data.origem || "sem resposta"}) ou clique em 🔄 Resetar ESP32.`;
       } else if (data.leds) {
         atualizarEspelhoLeds(data.leds);
         atualizarBannerEstado(
@@ -933,12 +1022,13 @@
       atualizarDicaCamera();
     }
 
-    // Se o cabo RJ45 voltou a ficar ativo em Auto SD-WAN, testa retorno p/ Cabo a cada 1,5 s
+    // Sonda alcance real das interfaces a partir do Windows (Cabo e Hotspot)
     const agoraMs = performance.now();
+    sondarAlcanceRotas(agoraMs);
     if (failoverLocalCaboCaiu && st.cabo_up && st.cabo_ctrl_url && st.modo_rota === "AUTO_SDWAN" && (agoraMs - ultimoProbeCaboMs > 1500)) {
       ultimoProbeCaboMs = agoraMs;
       fetchComTimeout(`${st.cabo_ctrl_url}/api/state?occ_hb=1&via=CABO`, { cache: "no-store" }, 350)
-        .then(r => { if (r.ok) failoverLocalCaboCaiu = false; })
+        .then(r => { if (r.ok) { caboAlcanceWin = true; failoverLocalCaboCaiu = false; } })
         .catch(() => {});
     }
 
@@ -952,19 +1042,30 @@
     }
 
     // 1) Cartões de conexão claros e sem poluição
+    const caboOk = !!(st.cabo_up && caboAlcanceWin);
     const cTotal = (Number(st.cabo_rx_kbps || 0) + Number(st.cabo_tx_kbps || 0)).toFixed(1);
-    document.getElementById("cardCabo").className = "link-card " + (st.cabo_up ? "up" : "down");
-    document.getElementById("lblCaboStatus").textContent = st.cabo_up
+    document.getElementById("cardCabo").className = "link-card " + (caboOk ? "up" : "down");
+    document.getElementById("lblCaboStatus").textContent = caboOk
       ? `Conectado (${st.cabo_ip})`
-      : "Cabo RJ45 desconectado";
+      : (st.cabo_up ? `RPi em ${st.cabo_ip} · sem rota no Windows` : "Cabo RJ45 desconectado");
     document.getElementById("lblCaboRate").textContent = `${cTotal} KB/s`;
 
+    const wifiOk = !!(st.wifi_up && wifiAlcanceWin);
     const wTotal = (Number(st.wifi_rx_kbps || 0) + Number(st.wifi_tx_kbps || 0)).toFixed(1);
-    document.getElementById("cardWifi").className = "link-card " + (st.wifi_up ? "up" : "down");
-    document.getElementById("lblWifiStatus").textContent = st.wifi_up
+    document.getElementById("cardWifi").className = "link-card " + (wifiOk ? "up" : "down");
+    document.getElementById("lblWifiStatus").textContent = wifiOk
       ? `Conectado (${st.wifi_ip})`
-      : "Sem Wi-Fi do Celular Satélite";
+      : (st.wifi_up ? `RPi em ${st.wifi_ip} · Windows fora do Hotspot` : "Sem Wi-Fi do Celular Satélite");
     document.getElementById("lblWifiRate").textContent = `${wTotal} KB/s`;
+
+    const wgOk = !!(st.wg_up && wgAlcanceWin);
+    const wgTotal = (Number(st.wg_rx_kbps || 0) + Number(st.wg_tx_kbps || 0)).toFixed(1);
+    const hsOk = (typeof st.wg_handshake_s === "number" && st.wg_handshake_s >= 0 && st.wg_handshake_s < 185);
+    document.getElementById("cardWg").className = "link-card " + (wgOk ? "up" : "down");
+    document.getElementById("lblWgStatus").textContent = wgOk
+      ? `Criptografado (${st.wg_ip} · MTU ${st.wg_mtu || 1420}${hsOk ? " · Handshake OK" : ""})`
+      : (st.wg_up ? `RPi em ${st.wg_ip} · Ative o túnel no Windows` : "Inativo (rode 04_configurar_wireguard.ps1)");
+    document.getElementById("lblWgRate").textContent = `${wgTotal} KB/s`;
 
     const uTotal = (Number(st.cam_usb_rx_kbps || 0) + Number(st.cam_usb_tx_kbps || 0)).toFixed(1);
     document.getElementById("cardCamUsb").className = "link-card " + (st.cam_usb_up ? "up" : "down");
@@ -982,19 +1083,39 @@
     };
     Object.values(mapBtnRota).forEach(id => document.getElementById(id).classList.remove("active"));
     if (mapBtnRota[st.modo_rota]) document.getElementById(mapBtnRota[st.modo_rota]).classList.add("active");
+    document.getElementById("chkUsarWireguard").checked = st.usar_wireguard !== false;
     document.getElementById("chkEmularOffshore").checked = !!st.emular_atraso_offshore;
 
+    const usandoWgAgora = !!(wgOk && st.usar_wireguard !== false);
     const emFailover = !!(st.failover_sdwan_ativo || st.failover_fisico_ativo || failoverLocalCaboCaiu);
-    const viaCmdTxt = (st.rota_efetiva === "ROTA_2" || emFailover) ? "Celular Satélite (Wi-Fi)" : "Cabo Direto (RJ45)";
-    const viaVidTxt = (st.rota_efetiva === "ROTA_1") ? "Cabo Direto (RJ45)" : "Celular Satélite (Wi-Fi)";
+    const nomePrimCmd = usandoWgAgora ? "VPN WireGuard (10.88.0.2)" : "Cabo Direto (RJ45)";
+    const viaCmdTxt = (st.rota_efetiva === "ROTA_2" || emFailover) ? "Celular Satélite (Wi-Fi)" : nomePrimCmd;
+    const viaVidTxt = (st.rota_efetiva === "ROTA_1")
+      ? nomePrimCmd
+      : (wifiOk ? "Celular Satélite (Wi-Fi)" : nomePrimCmd);
     document.getElementById("flowSummary").innerHTML = emFailover
       ? `⚡ <b>Failover Ativo:</b> Cabo indisponível &rarr; Comando e Vídeo no <b>Celular Satélite</b>!`
-      : `<b>Agora:</b> Comando pelo <b>${viaCmdTxt}</b> &middot; Vídeo pelo <b>${viaVidTxt}</b>`;
+      : `<b>Agora:</b> Comando por <b>${viaCmdTxt}</b> &middot; Vídeo por <b>${viaVidTxt}</b>`;
 
     // 3) Badges superiores enxutos
     const rpiB = document.getElementById("rpiBadge");
     rpiB.className = "badge b-ok";
     rpiB.textContent = `RPi 3 Online (${Number(st.rpi_temp_c || 0).toFixed(0)}°C)`;
+
+    const wgB = document.getElementById("wgBadge");
+    if (usandoWgAgora) {
+      wgB.className = "badge b-ok";
+      wgB.textContent = `🔒 WireGuard Ativo (${st.wg_ip})`;
+    } else if (wgOk) {
+      wgB.className = "badge b-info";
+      wgB.textContent = `🔓 WireGuard Pronto (Pausado)`;
+    } else if (st.wg_up) {
+      wgB.className = "badge b-warn";
+      wgB.textContent = `🔒 WG no RPi · Falta Windows`;
+    } else {
+      wgB.className = "badge b-warn";
+      wgB.textContent = `🔓 Sem VPN WireGuard`;
+    }
 
     const rtB = document.getElementById("routeBadge");
     rtB.className = emFailover ? "badge b-warn" : "badge b-info";
@@ -1070,19 +1191,28 @@
     document.getElementById("eventBox").innerHTML = evs || "Nenhum evento registrado ainda.";
   }
 
+  document.addEventListener("visibilitychange", () => {
+    const alvo = obterAlvoControle();
+    const vis = document.hidden ? 0 : 1;
+    fetch(`${alvo.base}/api/state?occ_hb=1&vis=${vis}&via=${alvo.via}`, { cache: "no-store", keepalive: true }).catch(() => {});
+  });
+
   async function loopPollingEstado() {
     const alvo = obterAlvoControle();
     const vis = document.hidden ? 0 : 1;
-    const tmo = (estadoRpi.modo_rota === "AUTO_SDWAN" && alvo.reserva) ? 450 : 1400;
+    const tmo = (estadoRpi.modo_rota === "AUTO_SDWAN" && alvo.reserva) ? 450 : 1000;
 
     try {
       const r = await fetchComTimeout(`${alvo.base}/api/state?occ_hb=1&vis=${vis}&via=${alvo.via}`, { cache: "no-store" }, tmo);
       if (r.ok) {
+        marcarAlcanceUrl(alvo.base, true);
         renderizar(await r.json());
         setTimeout(loopPollingEstado, 240);
         return;
       }
-    } catch (_) {}
+    } catch (_) {
+      marcarAlcanceUrl(alvo.base, false);
+    }
 
     if (alvo.reserva && alvo.reserva !== alvo.base) {
       if (estadoRpi.modo_rota === "AUTO_SDWAN" && alvo.via === "CABO") {
@@ -1090,13 +1220,16 @@
       }
       const viaRes = alvo.reserva === estadoRpi.wifi_ctrl_url ? "WIFI_FAILOVER" : "CABO";
       try {
-        const r2 = await fetchComTimeout(`${alvo.reserva}/api/state?occ_hb=1&vis=${vis}&via=${viaRes}`, { cache: "no-store" }, 1100);
+        const r2 = await fetchComTimeout(`${alvo.reserva}/api/state?occ_hb=1&vis=${vis}&via=${viaRes}`, { cache: "no-store" }, 950);
         if (r2.ok) {
+          marcarAlcanceUrl(alvo.reserva, true);
           renderizar(await r2.json());
           setTimeout(loopPollingEstado, 240);
           return;
         }
-      } catch (__) {}
+      } catch (__) {
+        marcarAlcanceUrl(alvo.reserva, false);
+      }
     }
 
     const rpiB = document.getElementById("rpiBadge");

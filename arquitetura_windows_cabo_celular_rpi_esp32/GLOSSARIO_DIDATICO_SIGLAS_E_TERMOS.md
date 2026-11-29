@@ -155,8 +155,17 @@ flowchart TD
 ### 6.2 SD-WAN, Rota 4 Assimétrica e *Hot Failover*
 - 📘 **O que é:**
   - **SD-WAN:** software inteligente que escolhe em tempo real por qual caminho cada dado vai passar.
-  - **Rota 4 Assimétrica:** manda o **comando pelo Cabo Direto** e traz o **vídeo pelo Celular Satélite** ao mesmo tempo!
+  - **Rota 4 Assimétrica:** manda o **comando pelo Cabo Direto / WireGuard** e traz o **vídeo pelo Celular Satélite** ao mesmo tempo!
   - **Hot Failover (`Auto SD-WAN`):** se você puxar o cabo RJ45, o painel detecta em `< 0,45 s` e desvia os comandos automaticamente para o Celular Satélite sem parar o ROV!
+
+### 6.3 VPN WireGuard, `ChaCha20-Poly1305`, `MTU 1420` e *Generic Netlink* (`wg0`)
+- 📘 **O que é:**
+  - **VPN WireGuard:** um "tubo blindado" criptográfico criado direto dentro do núcleo (*Kernel*) do Windows (`10.88.0.1`) e do Linux no Raspberry Pi (`10.88.0.2`, porta UDP `:51820`), impedindo que qualquer pessoa intercepte imagens ou injete comandos falsos no ROV.
+  - **ChaCha20-Poly1305 & Curve25519:** algoritmos matemáticos ultrarrápidos que embaralham e autenticam cada pacote adicionando menos de `1 ms` de atraso.
+  - **`MTU = 1420 bytes` ($O_{\text{WG}} = 60\text{ B}$):** ajuste do tamanho máximo do pacote dentro do túnel para descontar os `60 bytes` do envelope criptográfico, evitando que quadros de vídeo precisem ser picotados em dois.
+  - **Generic Netlink (`AF_NETLINK`):** canal direto de comunicação com o Kernel Linux usado pelo nosso script `wg_kernel_ctl.py` para levantar o túnel `wg0` 100% *offline*, sem depender de downloads externos.
+- 🍕 **Analogia:** em vez de mandar um cartão-postal aberto pela estrada, você coloca a carta dentro de um carro-forte lacrado com chave dupla (`10.88.0.1 ↔ 10.88.0.2`).
+- 🔧 **No nosso projeto:** aparece no badge **`🔒 WireGuard Ativo (10.88.0.2)`** no topo, no cartão **`🔐 Túnel VPN WireGuard (wg0)`** na Coluna 1 (mostrando `KB/s` criptografados) e na chave ao vivo para ligar/desligar a criptografia durante o Pitch!
 
 ---
 

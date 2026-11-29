@@ -146,6 +146,18 @@ class MonitorRedeESistemaRPi:
         self._prev_net_bytes: Dict[str, Tuple[int, int]] = {}
         self._taxas_kbps: Dict[str, Tuple[float, float]] = {}
         self.hostname = socket.gethostname()
+        threading.Thread(target=self._loop_bg_ips, daemon=True).start()
+
+    def _loop_bg_ips(self) -> None:
+        while True:
+            time.sleep(1.6)
+            try:
+                novo = self._coletar_interfaces_ip()
+                with self._lock:
+                    self._cache_ips = novo
+                    self._ultimo_ip_scan = time.monotonic()
+            except Exception:
+                pass
 
     def _ler_cpu_e_temp(self) -> Tuple[float, float]:
         agora = time.monotonic()
@@ -217,10 +229,16 @@ class MonitorRedeESistemaRPi:
 
     def _descobrir_interfaces_ip(self, forcar: bool = False) -> Dict[str, Any]:
         agora = time.monotonic()
-        # Cache curto (1,2 s) para detectar rapidamente cabo RJ45 puxado
-        if not forcar and self._cache_ips and (agora - self._ultimo_ip_scan < 1.2):
+        # Usa cache atualizado em background p/ nao bloquear requisicoes HTTP de controle
+        if not forcar and self._cache_ips and (agora - self._ultimo_ip_scan < 4.0):
             return self._cache_ips
 
+        res = self._coletar_interfaces_ip()
+        self._cache_ips = res
+        self._ultimo_ip_scan = agora
+        return res
+
+    def _coletar_interfaces_ip(self) -> Dict[str, Any]:
         ifaces: Dict[str, Dict[str, Any]] = {}
         try:
             out_addr = subprocess.check_output(["ip", "-4", "-br", "addr"], text=True, timeout=2.0)
@@ -231,7 +249,9 @@ class MonitorRedeESistemaRPi:
                     estado = partes[1].upper()
                     ips_dev = [tok.split("/")[0] for tok in partes[2:] if "/" in tok and tok[0].isdigit()]
                     carrier = _ler_carrier_linux(dev)
-                    link_up = (estado == "UP") and (carrier is not False) and bool(ips_dev)
+                    eh_tunel_ou_usb = dev.startswith(("usb", "enx", "rndis", "wg"))
+                    estado_ok = estado in ("UP", "UNKNOWN") if eh_tunel_ou_usb else (estado == "UP")
+                    link_up = estado_ok and (carrier is not False) and bool(ips_dev)
                     ifaces[dev] = {"estado": estado, "ip": ips_dev[0] if ips_dev else None, "up": link_up}
         except Exception:
             pass
@@ -303,6 +323,66 @@ class MonitorRedeESistemaRPi:
 
         up_cam_usb = bool(iface_usb and ip_rpi_usb and ifaces.get(iface_usb, {}).get("up", True))
 
+        # 4) TÚNEL VPN WIREGUARD (`wg0` -> ChaCha20-Poly1305, MTU 1420)
+        iface_wg = "wg0"
+        ip_wg: Optional[str] = None
+        up_wg = False
+        for cand in sorted(ifaces.keys()):
+            if cand == "wg0" or cand.startswith("wg"):
+                iface_wg = cand
+                ip_wg = ifaces[cand]["ip"]
+                up_wg = ifaces[cand]["up"]
+                if up_wg or ip_wg:
+                    break
+
+        wg_mtu = 1420
+        try:
+            raw_mtu = Path(f"/sys/class/net/{iface_wg}/mtu").read_text(encoding="utf-8").strip()
+            if raw_mtu.isdigit():
+                wg_mtu = int(raw_mtu)
+        except Exception:
+            pass
+
+        wg_peer_endpoint: Optional[str] = None
+        wg_handshake_s: int = -1
+        if up_wg and Path("/usr/local/bin/wg_kernel_ctl.py").exists():
+            try:
+                out_ctl = subprocess.check_output(
+                    ["sudo", "-n", "/usr/bin/python3", "/usr/local/bin/wg_kernel_ctl.py", "status", iface_wg],
+                    text=True,
+                    stderr=subprocess.DEVNULL,
+                    timeout=0.8,
+                )
+                d_wg = json.loads(out_ctl.strip())
+                if d_wg.get("ok"):
+                    if d_wg.get("endpoint"):
+                        wg_peer_endpoint = str(d_wg["endpoint"])
+                    ts_hs = int(d_wg.get("handshake_ts") or 0)
+                    if ts_hs > 0:
+                        wg_handshake_s = max(0, int(time.time()) - ts_hs)
+            except Exception:
+                pass
+        elif up_wg and shutil.which("wg"):
+            try:
+                out_wg = subprocess.check_output(
+                    ["sudo", "-n", "wg", "show", iface_wg, "dump"],
+                    text=True,
+                    stderr=subprocess.DEVNULL,
+                    timeout=0.8,
+                )
+                linhas_wg = [ln for ln in out_wg.splitlines() if ln.strip()]
+                if len(linhas_wg) >= 2:
+                    cols_wg = linhas_wg[1].split("\t")
+                    if len(cols_wg) >= 5:
+                        ep_raw = cols_wg[2].strip()
+                        if ep_raw and ep_raw != "(none)":
+                            wg_peer_endpoint = ep_raw
+                        ts_hs = int(cols_wg[4].strip() or "0")
+                        if ts_hs > 0:
+                            wg_handshake_s = max(0, int(time.time()) - ts_hs)
+            except Exception:
+                pass
+
         ip_fallback = ip_cabo or ip_wifi or "192.168.50.2"
         res = {
             "rpi_hostname": self.hostname,
@@ -318,6 +398,15 @@ class MonitorRedeESistemaRPi:
             "wifi_up": up_wifi,
             "wifi_ctrl_url": f"http://{ip_wifi}:{self.port_ctrl}" if ip_wifi else None,
             "wifi_vid_url": f"http://{ip_wifi}:{self.port_vid}/video_feed" if ip_wifi else None,
+            # Túnel Criptografado VPN WireGuard (wg0)
+            "wg_iface": iface_wg,
+            "wg_ip": ip_wg,
+            "wg_up": up_wg,
+            "wg_mtu": wg_mtu,
+            "wg_peer_endpoint": wg_peer_endpoint,
+            "wg_handshake_s": wg_handshake_s,
+            "wg_ctrl_url": f"http://{ip_wg}:{self.port_ctrl}" if ip_wg else None,
+            "wg_vid_url": f"http://{ip_wg}:{self.port_vid}/video_feed" if ip_wg else None,
             # Interface USB Câmera (Celular 2 exclusivo)
             "cam_usb_iface": iface_usb or "usb0",
             "cam_usb_ip_rpi": ip_rpi_usb,
@@ -332,8 +421,6 @@ class MonitorRedeESistemaRPi:
             "url_larix_srt_wifi": f"srt://{ip_wifi or ip_fallback}:9000",
             "ffmpeg_disponivel": bool(shutil.which("ffmpeg")),
         }
-        self._cache_ips = res
-        self._ultimo_ip_scan = agora
         return res
 
     def snapshot(self, forcar_ips: bool = False) -> Dict[str, Any]:
@@ -344,6 +431,7 @@ class MonitorRedeESistemaRPi:
 
             c_rx, c_tx = self._taxas_kbps.get(ips["cabo_iface"], (0.0, 0.0))
             w_rx, w_tx = self._taxas_kbps.get(ips["wifi_iface"], (0.0, 0.0))
+            g_rx, g_tx = self._taxas_kbps.get(ips["wg_iface"], (0.0, 0.0))
             u_rx, u_tx = self._taxas_kbps.get(ips["cam_usb_iface"], (0.0, 0.0))
 
             return {
@@ -352,6 +440,8 @@ class MonitorRedeESistemaRPi:
                 "cabo_tx_kbps": c_tx,
                 "wifi_rx_kbps": w_rx,
                 "wifi_tx_kbps": w_tx,
+                "wg_rx_kbps": g_rx,
+                "wg_tx_kbps": g_tx,
                 "cam_usb_rx_kbps": u_rx,
                 "cam_usb_tx_kbps": u_tx,
                 "rpi_cpu_pct": cpu_pct,
@@ -653,7 +743,7 @@ class ESP32Bridge:
         ser = serial.Serial()
         ser.port = porta
         ser.baudrate = baudrate
-        ser.timeout = 0.015
+        ser.timeout = 0.002
         ser.write_timeout = 0.20
         ser.xonxoff = False
         ser.rtscts = False
@@ -677,6 +767,15 @@ class ESP32Bridge:
             ser.setRTS(False)
         except Exception:
             pass
+
+        # Ativa modo low_latency no driver USB-Serial do Linux quando suportado
+        try:
+            tty_name = Path(porta).name
+            lat_file = Path(f"/sys/bus/usb-serial/devices/{tty_name}/latency_timer")
+            if lat_file.exists():
+                lat_file.write_text("1\n", encoding="utf-8")
+        except Exception:
+            pass
         return ser
 
     def hard_reset_esp32(self) -> bool:
@@ -686,12 +785,18 @@ class ESP32Bridge:
             with self._write_lock:
                 self._ser.setDTR(False)
                 self._ser.setRTS(True)
-                time.sleep(0.12)
+                time.sleep(0.10)
                 self._ser.setRTS(False)
                 self._ser.setDTR(False)
-            time.sleep(0.55)
+            # Aguarda boot completo do ESP32 + varredura inicial dos 8 LEDs (~600 ms)
+            time.sleep(0.75)
+            try:
+                with self._write_lock:
+                    self._ser.reset_input_buffer()
+            except Exception:
+                pass
             self._ultimo_init_s = time.monotonic()
-            self.enviar_linha("SESSION_INIT")
+            self.enviar_linha("\nSESSION_INIT")
             if self.on_msg_cb:
                 self.on_msg_cb({"evento_serial": f"HardReset (DTR/RTS) enviado em {self.porta}!"})
             return True
@@ -720,6 +825,13 @@ class ESP32Bridge:
     def _processar_linha_recebida(self, linha: str) -> bool:
         if not linha:
             return False
+        linha = linha.replace("\x00", "").strip()
+        if not linha:
+            return False
+        if not linha.startswith("{"):
+            idx_json = linha.find('{"')
+            if idx_json > 0:
+                linha = linha[idx_json:]
         if not linha.startswith("{"):
             self.raw_non_json.appendleft(f"[{time.strftime('%H:%M:%S')}] {linha[:120]}")
             if ("TESTE DIRETO DE LEDS" in linha or linha.startswith("[LED] Tecla") or linha.startswith("[OK] TODOS")):
@@ -750,7 +862,7 @@ class ESP32Bridge:
 
         if dados.get("hb_mode") == "AUTO_INTERNO" and (agora_mono - self._ultimo_init_s > 0.8):
             self._ultimo_init_s = agora_mono
-            self.enviar_linha("SESSION_INIT")
+            self.enviar_linha("\nSESSION_INIT")
 
         tipo = dados.get("tipo", "")
         seq_echo = dados.get("seq_echo")
@@ -792,23 +904,26 @@ class ESP32Bridge:
                     self._abertura_porta_mono = time.monotonic()
                     self._ultimo_json_mono = 0.0
 
-                    t_drain = time.monotonic() + 0.12
+                    t_drain = time.monotonic() + 0.10
                     while time.monotonic() < t_drain:
                         if not ser.read(4096):
                             break
 
                     self._ultimo_init_s = time.monotonic()
-                    self.enviar_linha("SESSION_INIT")
+                    self.enviar_linha("\nSESSION_INIT")
                     if self.on_msg_cb:
                         self.on_msg_cb(
                             {"event": "USB_ON", "porta": porta, "descricao": f"{info_p['descricao']} ({info_p['vid_pid']})"},
                             connected=True,
                         )
 
-                    t_probe = time.monotonic() + 0.50
+                    t_inicio_probe = time.monotonic()
+                    t_probe = t_inicio_probe + 0.95
+                    reenviou_init = False
                     recebeu_json = False
                     while time.monotonic() < t_probe:
-                        chunk = ser.read(512)
+                        esperando_p = ser.in_waiting
+                        chunk = ser.read(esperando_p if esperando_p > 0 else 1)
                         if chunk:
                             buf_rx.extend(chunk)
                             while b"\n" in buf_rx:
@@ -818,6 +933,10 @@ class ESP32Bridge:
                                     recebeu_json = True
                             if recebeu_json:
                                 break
+                        if not reenviou_init and (time.monotonic() - t_inicio_probe) >= 0.62:
+                            reenviou_init = True
+                            self._ultimo_init_s = time.monotonic()
+                            self.enviar_linha("\nSESSION_INIT")
 
                     if not recebeu_json and not self.modo_leds_simples:
                         self._resets_nesta_porta += 1
@@ -832,7 +951,7 @@ class ESP32Bridge:
 
             try:
                 esperando = self._ser.in_waiting
-                chunk = self._ser.read(esperando if esperando > 0 else 256)
+                chunk = self._ser.read(esperando if esperando > 0 else 1)
                 agora_m = time.monotonic()
 
                 if chunk:
@@ -855,10 +974,15 @@ class ESP32Bridge:
                         self._idx_porta_rr += 1
                         time.sleep(0.2)
                         continue
-                    elif self._resets_nesta_porta < 3:
+                    elif self._resets_nesta_porta < 2:
                         self._resets_nesta_porta += 1
                         self._abertura_porta_mono = agora_m
                         self.hard_reset_esp32()
+                    else:
+                        # Reabre a porta serial limpa para nunca travar permanentemente sem resposta
+                        self._fechar()
+                        time.sleep(0.8)
+                        continue
 
             except (OSError, AttributeError, serial.SerialException):
                 self._fechar()
@@ -868,8 +992,9 @@ class ESP32Bridge:
         if not self.conectado or self._ser is None:
             return False
         try:
+            prefixo = "\n" if linha.startswith("\n") else ""
             with self._write_lock:
-                self._ser.write((linha.strip() + "\n").encode("utf-8"))
+                self._ser.write((prefixo + linha.strip() + "\n").encode("utf-8"))
                 self._ser.flush()
             return True
         except Exception:
@@ -923,6 +1048,7 @@ class CoordenadorBordaRPi:
         self.cam = GerenciadorCameraCelular(self.monitor)
 
         self.modo_rota = "ROTA_4_ASSIMETRICA"
+        self.usar_wireguard = True
         self.emular_atraso_offshore = False
         self.degradar_rota1_4g = False
         self._failover_sdwan_ativo = False
@@ -944,6 +1070,7 @@ class CoordenadorBordaRPi:
         self.seq_atual = 1
         self.maior_seq = 0
         self.seq_drop = 0
+        self._ultimo_cmd_esp_mono = 0.0
 
         self.estado = 0
         self.estado_nome = "OCC_MACAE_NOMINAL"
@@ -1031,9 +1158,9 @@ class CoordenadorBordaRPi:
                     self.failover_fisico_cabo_para_wifi = True
                     if not estava_failover_fisico:
                         self._log("FAILOVER_FISICO", "Cabo RJ45 desconectado! Comandos migraram p/ Celular Satélite (wlan0)!")
-                elif via == "CABO" and estava_failover_fisico:
+                elif via in ("CABO", "WIREGUARD") and estava_failover_fisico:
                     self.failover_fisico_cabo_para_wifi = False
-                    self._log("CABO_RESTAURADO", "Cabo Direto (eth0) reconectado! Comandos voltaram p/ Rota 1 Cabo.")
+                    self._log("CABO_RESTAURADO", "Cabo Direto / WireGuard reconectado! Comandos voltaram p/ enlace primário.")
             self._occ_perdido_ativo = False
             if primeira_vez:
                 self._log("OCC_ONLINE", f"Laptop Windows conectado ({ip_cliente}).")
@@ -1101,13 +1228,14 @@ class CoordenadorBordaRPi:
         if not self.monitorar_link_occ or not self.occ_sessao_iniciada:
             return False, 0.0
         silencio_ms = round((time.monotonic() - self.ultimo_hb_occ_mono) * 1000.0, 0)
-        limite_ms = 1600.0 if self.occ_tab_visivel else 7000.0
+        limite_ms = 2600.0 if self.occ_tab_visivel else 8500.0
         return silencio_ms >= limite_ms, silencio_ms
 
     def _loop_supervisao_hb(self) -> None:
         while True:
             time.sleep(0.20)
             enviar_drop_imediato = False
+            pular_hb_recente = False
             with self.lock:
                 occ_caiu, silencio_occ_ms = self._occ_esta_sem_comunicacao()
                 if occ_caiu and not self._occ_perdido_ativo:
@@ -1125,6 +1253,9 @@ class CoordenadorBordaRPi:
                     self.falha_manual in ("FAULT_CMD_ONLY", "FAULT_UMBILICAL_CUT") or occ_caiu
                 ):
                     continue
+
+                if not enviar_drop_imediato and (time.monotonic() - self._ultimo_cmd_esp_mono < 0.18):
+                    pular_hb_recente = True
 
                 vid_congelado = self._video_esta_congelado()
                 if vid_congelado and not self._bloqueio_auto_video_ativo:
@@ -1145,7 +1276,7 @@ class CoordenadorBordaRPi:
 
             if enviar_drop_imediato:
                 self.bridge.enviar_linha("FAULT_CMD_ONLY")
-            else:
+            elif not pular_hb_recente:
                 with self._tx_seq_lock:
                     with self.lock:
                         self.seq_atual += 1
@@ -1182,6 +1313,8 @@ class CoordenadorBordaRPi:
                 novo_modo = str(payload.get("modo_rota", self.modo_rota)).upper()
                 if novo_modo in ("ROTA_1", "ROTA_2", "ROTA_4_ASSIMETRICA", "AUTO_SDWAN"):
                     self.modo_rota = novo_modo
+                if "usar_wireguard" in payload:
+                    self.usar_wireguard = bool(payload["usar_wireguard"])
                 if "emular_atraso_offshore" in payload:
                     self.emular_atraso_offshore = bool(payload["emular_atraso_offshore"])
                 if "degradar_rota1_4g" in payload:
@@ -1318,8 +1451,9 @@ class CoordenadorBordaRPi:
                 atraso_s, rtt_wan_esp, chave_ef = self.calcular_atraso_comando_s()
                 vid_ms = 1850 if vid_cong else 45
 
-            if atraso_s > 0.001 and not self.modo_selftest:
-                time.sleep(atraso_s * 0.5)
+            sleep_antes = (atraso_s * 0.30) if (atraso_s > 0.001 and not self.modo_selftest) else 0.0
+            if sleep_antes > 0.0:
+                time.sleep(sleep_antes)
 
             rtt_rota_ms = round(atraso_s * 1000.0, 2)
 
@@ -1335,8 +1469,11 @@ class CoordenadorBordaRPi:
                 self.bridge.enviar_linha(tecla_s)
                 rtt_s = round((time.perf_counter() - t0_s) * 1000.0, 2)
                 if atraso_s > 0.001 and not self.modo_selftest:
-                    time.sleep(atraso_s * 0.5)
+                    rest_s = atraso_s - sleep_antes - (rtt_s / 1000.0)
+                    if rest_s > 0.001:
+                        time.sleep(rest_s)
                 with self.lock:
+                    self._ultimo_cmd_esp_mono = time.monotonic()
                     self.seq_atual += 1
                     seq = self.seq_atual
                     self.maior_seq = seq
@@ -1353,14 +1490,15 @@ class CoordenadorBordaRPi:
                     }
 
             if usb:
+                rtt_serial_esp = max(int(round(rtt_wan_esp)), 260) if rtt_wan_esp > SLA_RTT_MAX_MS else int(round(rtt_wan_esp))
                 with self._tx_seq_lock:
                     with self.lock:
+                        self._ultimo_cmd_esp_mono = time.monotonic()
                         self.seq_atual += 1
                         seq = self.seq_atual
                         self.maior_seq = seq
                     self.bridge.preparar_espera_ack(seq)
                     t0_usb = time.perf_counter()
-                    rtt_serial_esp = max(int(round(rtt_wan_esp)), 260) if rtt_wan_esp > SLA_RTT_MAX_MS else int(round(rtt_wan_esp))
                     linha = (
                         f"CMD:SEQ={seq},BTN={botao},S={surge:.1f},W={sway:.1f},"
                         f"H={heave:.1f},Y={yaw:.1f},RTT={rtt_serial_esp},VID={vid_ms}"
@@ -1368,12 +1506,36 @@ class CoordenadorBordaRPi:
                     enviou = self.bridge.enviar_linha(linha)
 
                 ack, rtt_usb = (
-                    self.bridge.aguardar_ack_preparado(seq, t0_usb, timeout_s=0.30)
+                    self.bridge.aguardar_ack_preparado(seq, t0_usb, timeout_s=0.16)
                     if enviou else (None, 0.0)
                 )
 
+                # Se houve perda pontual ou dessincronizacao de SEQ, ressincroniza e reenvia 1x imediatamente
+                if enviou and (ack is None or ack.get("tipo") == "SEQ_DROP"):
+                    self.bridge.enviar_linha("\nSESSION_INIT")
+                    time.sleep(0.025)
+                    with self._tx_seq_lock:
+                        with self.lock:
+                            self._ultimo_cmd_esp_mono = time.monotonic()
+                            self.seq_atual += 1
+                            seq = self.seq_atual
+                            self.maior_seq = seq
+                        self.bridge.preparar_espera_ack(seq)
+                        t0_usb = time.perf_counter()
+                        linha_retry = (
+                            f"CMD:SEQ={seq},BTN={botao},S={surge:.1f},W={sway:.1f},"
+                            f"H={heave:.1f},Y={yaw:.1f},RTT={rtt_serial_esp},VID={vid_ms}"
+                        )
+                        enviou = self.bridge.enviar_linha(linha_retry)
+                    ack, rtt_usb = (
+                        self.bridge.aguardar_ack_preparado(seq, t0_usb, timeout_s=0.16)
+                        if enviou else (None, 0.0)
+                    )
+
                 if atraso_s > 0.001 and not self.modo_selftest:
-                    time.sleep(atraso_s * 0.5)
+                    restante_s = atraso_s - sleep_antes - (rtt_usb / 1000.0)
+                    if restante_s > 0.001:
+                        time.sleep(restante_s)
 
                 if ack is not None:
                     with self.lock:
@@ -1398,7 +1560,7 @@ class CoordenadorBordaRPi:
                             "leds": ack.get("leds", self.leds),
                         }
 
-                self.bridge.enviar_linha("SESSION_INIT")
+                self.bridge.enviar_linha("\nSESSION_INIT")
                 with self.lock:
                     ult_txt = self.bridge.raw_non_json[0] if self.bridge.raw_non_json else "sem bytes"
                     msg_diag = f"Porta {self.bridge.porta} sem ACK ({ult_txt}) — clique em Resetar ESP32."
@@ -1473,6 +1635,7 @@ class CoordenadorBordaRPi:
                 "auth_revoked": self.auth_revoked,
                 "falha_ativa": self.falha_manual,
                 "modo_rota": self.modo_rota,
+                "usar_wireguard": self.usar_wireguard,
                 "rota_efetiva": chave_ef,
                 "rota_nome": perfil["nome_curto"],
                 "rota_descricao": perfil["descricao"],
@@ -1654,7 +1817,7 @@ class ServidorBordaHTTPHandler(BaseHTTPRequestHandler):
 def executar_selftest() -> int:
     coord = CoordenadorBordaRPi(habilitar_serial=False, modo_selftest=True)
     snap = coord.obter_estado()
-    for campo in ("cabo_iface", "wifi_iface", "cam_usb_iface", "sla_rtt_ideal_ms", "sla_rtt_max_ms"):
+    for campo in ("cabo_iface", "wifi_iface", "wg_iface", "usar_wireguard", "cam_usb_iface", "sla_rtt_ideal_ms", "sla_rtt_max_ms"):
         assert campo in snap, f"Campo ausente: {campo}"
     assert snap["sla_rtt_ideal_ms"] == 100 and snap["sla_rtt_max_ms"] == 150
 
@@ -1721,6 +1884,7 @@ def main() -> int:
     print("=" * 80, flush=True)
     print(f" • CPU / Temp RPi3        : {snap['rpi_hostname']} | CPU {snap['rpi_cpu_pct']}% | {snap['rpi_temp_c']} °C", flush=True)
     print(f" • ROTA 1 CABO ({snap['cabo_iface']})    : {snap['cabo_ctrl_url'] or 'sem cabo conectado'}", flush=True)
+    print(f" • TÚNEL WIREGUARD ({snap['wg_iface']}) : {snap['wg_ctrl_url'] or 'inativo (rode 04_configurar_wireguard.ps1)'} (MTU {snap['wg_mtu']})", flush=True)
     print(f" • ROTA 2 CELULAR ({snap['wifi_iface']}) : {snap['wifi_ctrl_url'] or 'sem Wi-Fi conectado'}", flush=True)
     print(f" • CÂMERA USB ({snap['cam_usb_iface']})     : Celular={snap['cam_usb_ip_celular'] or 'N/D'} | IP Webcam={snap['url_ip_webcam_sugerida']}", flush=True)
     print(f" • Porta Serial ESP32     : {snap['esp32_porta'] or 'aguardando /dev/ttyUSB*...'}", flush=True)
