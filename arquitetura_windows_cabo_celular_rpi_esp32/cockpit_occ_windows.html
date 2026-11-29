@@ -1,0 +1,1122 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Painel OCC Macaé — Controle Remoto do ROV (Cabo + Satélite + Câmera)</title>
+  <style>
+    :root {
+      --bg: #07111f;
+      --panel: #0e1c30;
+      --card: #142742;
+      --border: #26456e;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --cyan: #38bdf8;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --purple: #a855f7;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 12px 16px;
+      line-height: 1.4;
+    }
+
+    /* Topo limpo e direto */
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      background: linear-gradient(90deg, #0b192c 0%, #153154 100%);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 18px;
+      margin-bottom: 12px;
+    }
+    h1 { font-size: 1.08rem; color: #fff; font-weight: 700; }
+    .sub { font-size: 0.78rem; color: #bae6fd; margin-top: 2px; }
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .badge {
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      border: 1px solid transparent;
+    }
+    .b-ok   { background: rgba(16,185,129,0.18); color: #6ee7b7; border-color: #10b981; }
+    .b-info { background: rgba(56,189,248,0.18); color: #bae6fd; border-color: #0284c7; }
+    .b-warn { background: rgba(245,158,11,0.20); color: #fde68a; border-color: #f59e0b; }
+    .b-err  { background: rgba(239,68,68,0.22); color: #fecaca; border-color: #ef4444; }
+    .b-wait { background: rgba(168,85,247,0.24); color: #e9d5ff; border-color: #a855f7; }
+
+    /* Grade principal em 3 colunas espaçosas */
+    .grid {
+      display: grid;
+      grid-template-columns: 345px 1fr 365px;
+      gap: 14px;
+      align-items: start;
+    }
+    @media (max-width: 1260px) { .grid { grid-template-columns: 1fr; } }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+    .ptitle {
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--cyan);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    select, input[type="text"], button {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-size: 0.80rem;
+    }
+    button { font-weight: 600; cursor: pointer; transition: all 0.12s ease; }
+    button:hover:not(:disabled) { filter: brightness(1.13); }
+    button:active:not(:disabled) { transform: scale(0.985); }
+    .btn-mini { width: auto; padding: 3px 9px; font-size: 0.71rem; }
+
+    /* Coluna 1: 3 Cartões de equipamentos + 4 botões didáticos de rota */
+    .link-list { display: flex; flex-direction: column; gap: 7px; }
+    .link-card {
+      background: #091526;
+      border: 1px solid #1f3b63;
+      border-left: 5px solid var(--muted);
+      border-radius: 8px;
+      padding: 8px 11px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .link-card.up   { border-left-color: var(--green); }
+    .link-card.down { border-left-color: var(--red); opacity: 0.86; }
+    .link-title { font-size: 0.80rem; font-weight: 700; }
+    .link-sub   { font-size: 0.72rem; color: var(--muted); margin-top: 1px; }
+    .link-rate  { font-size: 0.72rem; color: #cbd5e1; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+    .route-stack { display: flex; flex-direction: column; gap: 6px; }
+    .btn-route {
+      text-align: left;
+      padding: 9px 11px;
+      background: #102138;
+      border: 1px solid #24436c;
+    }
+    .btn-route .r-name { font-size: 0.81rem; font-weight: 700; display: block; }
+    .btn-route .r-desc { font-size: 0.71rem; color: var(--muted); display: block; margin-top: 1px; }
+    .btn-route.active {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: var(--cyan);
+      box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35);
+    }
+    .btn-route.active .r-desc { color: #e0f2fe; }
+
+    .flow-summary {
+      background: #081424;
+      border: 1px solid #1e3a5f;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 0.75rem;
+      color: #cbd5e1;
+    }
+    .switch-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      font-size: 0.76rem;
+      color: #e2e8f0;
+      background: #0b182b;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid #1e3a5f;
+    }
+    .switch-row input { width: 16px; height: 16px; accent-color: var(--cyan); flex-shrink: 0; }
+
+    /* Coluna 2: Câmera + Cronômetro + 3 KPIs essenciais */
+    .cam-toolbar {
+      display: grid;
+      grid-template-columns: 1fr auto auto;
+      gap: 7px;
+      align-items: center;
+    }
+    .btn-cam-start { background: #059669; border-color: #10b981; color: #fff; width: auto; padding: 8px 14px; }
+    .btn-cam-stop  { background: #334155; border-color: #475569; color: #e2e8f0; width: auto; padding: 8px 12px; }
+
+    .video-stage {
+      position: relative;
+      width: 100%;
+      height: 315px;
+      background: #030811;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #camStreamImg { width: 100%; height: 100%; object-fit: contain; display: none; }
+    #camPlaceholder { text-align: center; padding: 24px; color: var(--muted); font-size: 0.84rem; max-width: 440px; }
+
+    .clock-strip {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      background: #091526;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 12px;
+    }
+    .clock-label { font-size: 0.74rem; color: #bae6fd; }
+    .ms-clock {
+      font-family: 'Consolas', 'Courier New', monospace;
+      font-size: 1.45rem;
+      font-weight: 800;
+      color: #34d399;
+      background: #02070f;
+      border: 1px solid #059669;
+      border-radius: 6px;
+      padding: 2px 12px;
+      letter-spacing: 1px;
+    }
+
+    .kpi-trio {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 9px;
+    }
+    @media (max-width: 720px) { .kpi-trio { grid-template-columns: 1fr; } }
+    .kpi-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 10px 12px;
+    }
+    .kpi-top { font-size: 0.72rem; color: var(--muted); display: flex; justify-content: space-between; }
+    .kpi-val { font-size: 1.25rem; font-weight: 800; margin: 3px 0 2px; font-variant-numeric: tabular-nums; }
+    .kpi-sub { font-size: 0.70rem; color: var(--muted); }
+
+    /* Coluna 3: Banner didático + Teclado + 8 LEDs + Testes de Contingência */
+    .status-banner {
+      padding: 10px 12px;
+      border-radius: 9px;
+      border-left: 5px solid var(--green);
+      background: rgba(16, 185, 129, 0.12);
+      font-size: 0.80rem;
+      color: #d1fae5;
+    }
+    .status-banner strong { display: block; font-size: 0.83rem; margin-bottom: 2px; }
+
+    .dpad {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+    .btn-dir { padding: 10px 6px; background: #152c4a; border-color: #2d5485; font-size: 0.78rem; }
+    .btn-dir.pressed { background: #0284c7; border-color: #7dd3fc; color: #fff; }
+    .btn-stop { background: rgba(239,68,68,0.18); border-color: #ef4444; color: #fecaca; }
+
+    .leds-board {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+      background: #081424;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 9px;
+    }
+    .led-pill {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      background: #0f2038;
+      border: 1px solid #1f3a60;
+      border-radius: 6px;
+      font-size: 0.75rem;
+    }
+    .led-dot {
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: #1e293b;
+      border: 1px solid #475569;
+      flex-shrink: 0;
+    }
+    .led-dot.on-blue  { background: #38bdf8; box-shadow: 0 0 9px #00d4ff; border-color: #e0f2fe; }
+    .led-dot.on-amber { background: #fbbf24; box-shadow: 0 0 9px #f59e0b; border-color: #fef3c7; }
+    .led-dot.on-green { background: #10b981; box-shadow: 0 0 10px #34d399; border-color: #d1fae5; }
+    .led-dot.on-red   { background: #ef4444; box-shadow: 0 0 10px #f87171; border-color: #fee2e2; }
+
+    .btn-resume {
+      background: linear-gradient(90deg, #059669 0%, #10b981 100%);
+      border: none;
+      color: #fff;
+      font-weight: 700;
+      padding: 11px;
+      font-size: 0.82rem;
+    }
+    .btn-resume:disabled {
+      background: #1e293b;
+      color: #64748b;
+      cursor: not-allowed;
+    }
+
+    .fault-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+    .btn-test { text-align: left; padding: 8px 9px; font-size: 0.74rem; background: #11223a; }
+    .btn-test.ok-active { border-color: var(--green); background: rgba(16,185,129,0.16); color: #a7f3d0; }
+    .btn-test.warn-active { border-color: var(--amber); background: rgba(245,158,11,0.22); color: #fde68a; }
+    .btn-test.err-active { border-color: var(--red); background: rgba(239,68,68,0.24); color: #fecaca; }
+
+    /* Seções recolhíveis p/ manter a tela limpa */
+    details {
+      background: #091526;
+      border: 1px solid #1e3a5f;
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 0.74rem;
+    }
+    summary { cursor: pointer; color: #93c5fd; font-weight: 600; user-select: none; }
+    .details-body { margin-top: 8px; display: flex; flex-direction: column; gap: 7px; }
+    .hint-code { color: #fde68a; font-family: monospace; word-break: break-all; }
+    .event-list {
+      max-height: 105px;
+      overflow-y: auto;
+      font-family: monospace;
+      font-size: 0.70rem;
+      color: #93c5fd;
+      background: #040a13;
+      border-radius: 6px;
+      padding: 6px 8px;
+    }
+    .event-item { padding: 2px 0; border-bottom: 1px solid rgba(255,255,255,0.05); }
+  </style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>Painel de Controle Remoto do ROV — OCC Macaé</h1>
+    <p class="sub">Laptop Windows (Cabo USB-RJ45 Direto + Celular Satélite) ↔ Raspberry Pi 3 ↔ Celular Câmera + ESP32</p>
+  </div>
+  <div class="badges">
+    <span id="rpiBadge" class="badge b-info">RPi 3: Conectando...</span>
+    <span id="routeBadge" class="badge b-info">Rota 4: Cabo + Satélite</span>
+    <span id="usbBadge" class="badge b-warn">ESP32: Verificando...</span>
+    <span id="fsmBadge" class="badge b-ok">Estado 0: Normal</span>
+  </div>
+</header>
+
+<div class="grid">
+
+  <!-- ==================== COLUNA 1: CONEXÕES E ROTAS SD-WAN ==================== -->
+  <div class="panel">
+    <div class="ptitle">
+      <span>1. Conexões Reais &amp; Escolha de Rota</span>
+      <button class="btn-mini" onclick="redetectarRede()">🔄 Atualizar</button>
+    </div>
+
+    <div class="link-list">
+      <div id="cardCabo" class="link-card up">
+        <div>
+          <div class="link-title" style="color:#7dd3fc;">🔌 Rota 1 — Cabo Direto (Fibra)</div>
+          <div id="lblCaboStatus" class="link-sub">Verificando adaptador USB-RJ45...</div>
+        </div>
+        <div id="lblCaboRate" class="link-rate">0 KB/s</div>
+      </div>
+
+      <div id="cardWifi" class="link-card up">
+        <div>
+          <div class="link-title" style="color:#fcd34d;">🛰️ Rota 2 — Celular Satélite</div>
+          <div id="lblWifiStatus" class="link-sub">Verificando Wi-Fi do Celular 1...</div>
+        </div>
+        <div id="lblWifiRate" class="link-rate">0 KB/s</div>
+      </div>
+
+      <div id="cardCamUsb" class="link-card down">
+        <div>
+          <div class="link-title" style="color:#6ee7b7;">📷 Câmera do ROV (Celular USB)</div>
+          <div id="lblCamStatus" class="link-sub">Aguardando USB no Raspberry Pi...</div>
+        </div>
+        <div id="lblCamRate" class="link-rate">0 KB/s</div>
+      </div>
+    </div>
+
+    <div class="route-stack">
+      <button id="btnRota1" class="btn-route" onclick="selecionarRota('ROTA_1')">
+        <span class="r-name">🔌 Rota 1 — Só Cabo Direto</span>
+        <span class="r-desc">Comando e vídeo pelo cabo RJ45 (Meta &le; 100 ms)</span>
+      </button>
+
+      <button id="btnRota2" class="btn-route" onclick="selecionarRota('ROTA_2')">
+        <span class="r-name">🛰️ Rota 2 — Só Satélite (Celular Wi-Fi)</span>
+        <span class="r-desc">Comando e vídeo sem fio pelo Celular 1 (Teto &le; 150 ms)</span>
+      </button>
+
+      <button id="btnRota4" class="btn-route active" onclick="selecionarRota('ROTA_4_ASSIMETRICA')">
+        <span class="r-name">⭐ Rota 4 — Assimétrica (Ideal)</span>
+        <span class="r-desc">Comando rápido pelo Cabo + Vídeo pesado pelo Satélite!</span>
+      </button>
+
+      <button id="btnRotaAuto" class="btn-route" onclick="selecionarRota('AUTO_SDWAN')">
+        <span class="r-name">🔄 Auto SD-WAN (Failover Automático)</span>
+        <span class="r-desc">Se puxar o cabo RJ45, muda sozinho para o Satélite!</span>
+      </button>
+    </div>
+
+    <div id="flowSummary" class="flow-summary">
+      <b>Agora:</b> Comando pelo <b>Cabo RJ45</b> &middot; Vídeo pelo <b>Satélite Wi-Fi</b>
+    </div>
+
+    <label class="switch-row">
+      <input type="checkbox" id="chkEmularOffshore" onchange="alternarEmulacaoOffshore()" />
+      <span>🌊 Simular distância marítima (~44 ms Cabo / ~110 ms Satélite)</span>
+    </label>
+  </div>
+
+  <!-- ==================== COLUNA 2: VÍDEO AO VIVO E 3 MÉTRICAS ==================== -->
+  <div class="panel">
+    <div class="ptitle">
+      <span>2. Câmera Submarina Ao Vivo &amp; Desempenho</span>
+      <span id="camStatusSmall" style="font-size:0.73rem; color:#7dd3fc; font-weight:600;">Câmera parada</span>
+    </div>
+
+    <div class="cam-toolbar">
+      <select id="selModoCam" onchange="atualizarDicaCamera()">
+        <option value="IP_WEBCAM">📱 App IP Webcam (Cabo USB no RPi 3)</option>
+        <option value="LARIX_SRT">📡 App Larix Broadcaster (SRT :9000)</option>
+        <option value="CUSTOM_FFMPEG">🔧 Outra URL de Stream (FFmpeg)</option>
+      </select>
+      <button class="btn-cam-start" onclick="iniciarCamera()">▶️ Ligar Câmera</button>
+      <button class="btn-cam-stop" onclick="pararCamera()">⏹️ Parar</button>
+    </div>
+
+    <details>
+      <summary>⚙️ Opções da câmera (endereço IP e proteção de tela congelada)</summary>
+      <div class="details-body">
+        <div id="boxUrlInput">
+          <label for="inpCamUrl" style="font-size:0.72rem; color:var(--muted);">Endereço da câmera no Raspberry Pi 3:</label>
+          <input type="text" id="inpCamUrl" value="" placeholder="http://192.168.42.129:8080/video" />
+        </div>
+        <div id="camHint" style="color:#bae6fd;">Conectando ao Raspberry Pi 3...</div>
+        <label style="display:flex; align-items:center; gap:7px; cursor:pointer;">
+          <input type="checkbox" id="chkAutoProtVideo" checked onchange="alternarAutoProtVideo()" style="width:auto;" />
+          <span>Bloquear avanço (W) automaticamente se o vídeo congelar (&gt; 650 ms)</span>
+        </label>
+      </div>
+    </details>
+
+    <div class="video-stage">
+      <img id="camStreamImg" alt="Vídeo ao vivo do ROV" />
+      <div id="camPlaceholder">
+        <div style="font-size:1.5rem; margin-bottom:6px;">📷</div>
+        <b>Câmera pronta para iniciar</b><br/>
+        Conecte o <b>Celular Câmera</b> no USB do Raspberry Pi 3 com <i>Tethering USB</i> ligado, abra o <b>IP Webcam</b> e clique em <b>▶️ Ligar Câmera</b>.
+      </div>
+    </div>
+
+    <div class="clock-strip">
+      <div class="clock-label">
+        ⏱️ <b>Cronômetro de Referência:</b> aponte a câmera para este relógio para medir o atraso visual na tela
+      </div>
+      <div id="msClock" class="ms-clock">00:00.000</div>
+    </div>
+
+    <div class="kpi-trio">
+      <div class="kpi-card">
+        <div class="kpi-top"><span>Latência Comando (RTT)</span><span>&le; 100 ms</span></div>
+        <div id="valRttTotal" class="kpi-val" style="color:#34d399;">-- ms</div>
+        <div id="subRttDetalhe" class="kpi-sub">Meta &le; 100 ms | Teto SLA &le; 150 ms</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-top">
+          <span>Mediana (P50) / P95</span>
+          <a href="#" onclick="zerarStats(event)" style="color:#38bdf8; text-decoration:none;">zerar</a>
+        </div>
+        <div id="valP50P95" class="kpi-val" style="color:#34d399;">-- / -- ms</div>
+        <div id="subAmostras" class="kpi-sub">Aperte W/A/S/D para medir</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-top"><span>Taxa de Vídeo</span></div>
+        <div id="valFps" class="kpi-val" style="color:#7dd3fc;">0.0 FPS</div>
+        <div id="subVideoMbps" class="kpi-sub">0.00 Mbps &middot; aguardando câmera</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== COLUNA 3: PILOTAGEM, 8 LEDS E CONTINGÊNCIA ==================== -->
+  <div class="panel">
+    <div class="ptitle">
+      <span>3. Pilotagem do ROV &amp; Contingência</span>
+      <button class="btn-mini" onclick="resetarEsp32Usb()">🔄 Resetar ESP32</button>
+    </div>
+
+    <div id="statusBanner" class="status-banner">
+      <strong id="bannerTitulo">✅ Pronto para pilotar (Estado 0)</strong>
+      <span id="bannerTexto">Use as teclas W, A, S, D, Q, E ou Espaço para acionar os LEDs do ROV em tempo real.</span>
+    </div>
+
+    <div class="dpad">
+      <button id="btnKeyQ" class="btn-dir" onclick="enviarBotao('SUBIR', 0, 0, -35, 0, this)">🔼 Subir (Q)</button>
+      <button id="btnKeyW" class="btn-dir" onclick="enviarBotao('CIMA', 45, 0, 0, 0, this)">⬆️ Frente (W)</button>
+      <button id="btnKeyE" class="btn-dir" onclick="enviarBotao('DESCER', 0, 0, 35, 0, this)">🔽 Descer (E)</button>
+      <button id="btnKeyA" class="btn-dir" onclick="enviarBotao('ESQUERDA', 0, 0, 0, -30, this)">⬅️ Esquerda (A)</button>
+      <button id="btnKeyStop" class="btn-dir btn-stop" onclick="enviarBotao('PARAR', 0, 0, 0, 0, this)">⏹️ Parar</button>
+      <button id="btnKeyD" class="btn-dir" onclick="enviarBotao('DIREITA', 0, 0, 0, 30, this)">➡️ Direita (D)</button>
+      <div></div>
+      <button id="btnKeyS" class="btn-dir" onclick="enviarBotao('BAIXO', -35, 0, 0, 0, this)">⬇️ Ré (S)</button>
+      <div></div>
+    </div>
+
+    <div>
+      <div style="font-size:0.75rem; color:var(--muted); margin-bottom:5px; display:flex; justify-content:space-between;">
+        <span>Espelho dos 8 LEDs na Protoboard (ESP32):</span>
+        <span id="lblUltimaTecla" style="color:#fcd34d; font-weight:700;">Última: PRONTO</span>
+      </div>
+      <div class="leds-board">
+        <div class="led-pill"><span id="dotW" class="led-dot"></span><span><b>W</b> &middot; Frente (D22)</span></div>
+        <div class="led-pill"><span id="dotA" class="led-dot"></span><span><b>A</b> &middot; Esquerda (D18)</span></div>
+        <div class="led-pill"><span id="dotS" class="led-dot"></span><span><b>S</b> &middot; Ré / Rota 8 (D19)</span></div>
+        <div class="led-pill"><span id="dotD" class="led-dot"></span><span><b>D</b> &middot; Direita (D21)</span></div>
+        <div class="led-pill"><span id="dotQ" class="led-dot"></span><span><b>Q</b> &middot; Subir (D5)</span></div>
+        <div class="led-pill"><span id="dotE" class="led-dot"></span><span><b>E</b> &middot; Descer (D4)</span></div>
+        <div class="led-pill"><span id="dotVerde" class="led-dot on-green"></span><span><b>Verde</b> &middot; OK (D2)</span></div>
+        <div class="led-pill"><span id="dotVermelho" class="led-dot"></span><span><b>Vermelho</b> &middot; Alerta (D23)</span></div>
+      </div>
+    </div>
+
+    <button id="btnResume" class="btn-resume" onclick="confirmarRetomada()" disabled>
+      🔓 CONFIRMAR RETOMADA DE CONTROLE
+    </button>
+
+    <div>
+      <div style="font-size:0.74rem; color:var(--muted); margin-bottom:5px;">
+        Simulações rápidas para demonstração no Pitch:
+      </div>
+      <div class="fault-grid">
+        <button id="btnFNone" class="btn-test ok-active" onclick="setFalha('NONE')">
+          ✅ <b>Operação Normal</b><br/><span style="font-size:0.68rem; color:var(--muted);">Limpa todas as falhas</span>
+        </button>
+        <button id="btnDegradarCabo" class="btn-test" onclick="alternarDegradacaoCabo()">
+          📡 <b>Cabo Lento (&gt;150 ms)</b><br/><span style="font-size:0.68rem; color:var(--muted);">Testa Failover SD-WAN</span>
+        </button>
+        <button id="btnFVid" class="btn-test" onclick="setFalha('FAULT_VIDEO_FREEZE')">
+          ❄️ <b>Congelar Câmera</b><br/><span style="font-size:0.68rem; color:var(--muted);">Bloqueia avanço (W)</span>
+        </button>
+        <button id="btnFCmd" class="btn-test" onclick="setFalha('FAULT_CMD_ONLY')">
+          🚨 <b>Cortar Sinal</b><br/><span style="font-size:0.68rem; color:var(--muted);">Dispara Rota 8 (Ré 4,5s)</span>
+        </button>
+      </div>
+    </div>
+
+    <details>
+      <summary>🔍 Testes extras (Umbilical / Anti-Replay SEQ) e Histórico</summary>
+      <div class="details-body">
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+          <button id="btnFUmb" class="btn-test" onclick="setFalha('FAULT_UMBILICAL_CUT')">
+            ✂️ Cortar Umbilical (Est. 3)
+          </button>
+          <button class="btn-test" onclick="injetarSeqAntigo()" style="border-color:#7e22ce; color:#e9d5ff;">
+            🛡️ Testar Anti-Replay SEQ
+          </button>
+        </div>
+        <div id="lblSeqInfo" style="color:#cbd5e1; font-size:0.72rem;">
+          Pacotes válidos (SEQ): #0 &middot; Pacotes atrasados descartados: 0
+        </div>
+        <label style="display:flex; align-items:center; gap:7px; cursor:pointer;">
+          <input type="checkbox" id="chkOccWatchdog" checked onchange="alternarOccWatchdog()" style="width:auto;" />
+          <span>Acionar Rota 8 real se Cabo e Satélite caírem juntos (&ge; 1,5 s)</span>
+        </label>
+        <div id="eventBox" class="event-list"></div>
+      </div>
+    </details>
+  </div>
+
+</div>
+
+<script>
+  const INITIAL_CTRL_BASE = window.location.protocol.startsWith("http")
+    ? `${window.location.protocol}//${window.location.host}`
+    : "http://192.168.50.2:8095";
+  const INITIAL_VID_BASE = window.location.protocol.startsWith("http")
+    ? `${window.location.protocol}//${window.location.hostname}:${Number(window.location.port || 8095) + 1}`
+    : "http://192.168.50.2:8096";
+
+  let estadoRpi = {
+    modo_rota: "ROTA_4_ASSIMETRICA",
+    cabo_up: false, wifi_up: false,
+    cabo_ctrl_url: null, wifi_ctrl_url: null,
+    cabo_vid_url: null, wifi_vid_url: null,
+    url_ip_webcam_sugerida: "http://192.168.42.129:8080/video",
+    url_larix_srt_usb: "srt://192.168.42.1:9000",
+    cam_usb_ip_celular: null
+  };
+
+  let failoverLocalCaboCaiu = false;
+  let ultimoProbeCaboMs = 0;
+  let videoAtivoUi = false;
+  let videoStreamSrcAtual = "";
+  let urlInicialPreenchida = false;
+  let ultimoClientRttMs = null;
+  let histLocalRtt = [];
+  let degradarCaboAtivo = false;
+
+  function corPorRtt(ms) {
+    if (ms <= 100) return "#34d399";
+    if (ms <= 150) return "#fbbf24";
+    return "#f87171";
+  }
+
+  function calcP50P95Local(arr) {
+    if (!arr.length) return [0, 0];
+    const s = [...arr].sort((a, b) => a - b);
+    const mid = Math.floor(s.length / 2);
+    const p50 = s.length % 2 === 1 ? s[mid] : 0.5 * (s[mid - 1] + s[mid]);
+    const p95 = s[Math.min(s.length - 1, Math.round(0.95 * (s.length - 1)))];
+    return [p50, p95];
+  }
+
+  function obterAlvoControle() {
+    const modo = estadoRpi.modo_rota || "ROTA_4_ASSIMETRICA";
+    const cabo = estadoRpi.cabo_up && estadoRpi.cabo_ctrl_url ? estadoRpi.cabo_ctrl_url : null;
+    const wifi = estadoRpi.wifi_up && estadoRpi.wifi_ctrl_url ? estadoRpi.wifi_ctrl_url : null;
+
+    if (modo === "ROTA_2") {
+      if (wifi) return { base: wifi, via: "WIFI", reserva: cabo };
+      if (cabo) return { base: cabo, via: "CABO", reserva: null };
+    } else if (modo === "AUTO_SDWAN") {
+      if (!failoverLocalCaboCaiu && cabo) {
+        return { base: cabo, via: "CABO", reserva: wifi };
+      }
+      if (wifi) {
+        return { base: wifi, via: (failoverLocalCaboCaiu || !cabo) ? "WIFI_FAILOVER" : "WIFI", reserva: cabo };
+      }
+      if (cabo) return { base: cabo, via: "CABO", reserva: null };
+    } else {
+      // ROTA_1 ou ROTA_4_ASSIMETRICA priorizam Cabo Direto p/ comandos
+      if (cabo) return { base: cabo, via: "CABO", reserva: null };
+      if (wifi) return { base: wifi, via: "WIFI", reserva: null };
+    }
+    return { base: INITIAL_CTRL_BASE, via: "PADRAO", reserva: wifi || cabo };
+  }
+
+  function obterUrlVideoDesejada() {
+    const modo = estadoRpi.modo_rota || "ROTA_4_ASSIMETRICA";
+    const caboVid = estadoRpi.cabo_up && estadoRpi.cabo_vid_url ? estadoRpi.cabo_vid_url : null;
+    const wifiVid = estadoRpi.wifi_up && estadoRpi.wifi_vid_url ? estadoRpi.wifi_vid_url : null;
+
+    if (modo === "ROTA_1") {
+      return caboVid || wifiVid || `${INITIAL_VID_BASE}/video_feed`;
+    }
+    // ROTA_2, ROTA_4_ASSIMETRICA e AUTO_SDWAN sobem o vídeo pelo Celular Satélite (wlan0)
+    return wifiVid || caboVid || `${INITIAL_VID_BASE}/video_feed`;
+  }
+
+  async function fetchComTimeout(url, opts, timeoutMs) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const r = await fetch(url, { ...opts, signal: ctrl.signal });
+      clearTimeout(timer);
+      return r;
+    } catch (e) {
+      clearTimeout(timer);
+      throw e;
+    }
+  }
+
+  async function apiPost(payload) {
+    const alvo = obterAlvoControle();
+    const t0 = performance.now();
+    const bodyFinal = (viaTag) => JSON.stringify({ ...payload, via: viaTag });
+
+    try {
+      const timeoutMs = (estadoRpi.modo_rota === "AUTO_SDWAN" && alvo.reserva) ? 420 : 1400;
+      const r = await fetchComTimeout(`${alvo.base}/api/action`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: bodyFinal(alvo.via)
+      }, timeoutMs);
+      const data = await r.json();
+      return { data, rttTotalMs: +(performance.now() - t0).toFixed(1) };
+    } catch (_) {
+      if (alvo.reserva && alvo.reserva !== alvo.base) {
+        if (estadoRpi.modo_rota === "AUTO_SDWAN" && alvo.via === "CABO") {
+          failoverLocalCaboCaiu = true;
+        }
+        const viaRes = alvo.reserva === estadoRpi.wifi_ctrl_url ? "WIFI_FAILOVER" : "CABO";
+        const t1 = performance.now();
+        try {
+          const r2 = await fetchComTimeout(`${alvo.reserva}/api/action`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: bodyFinal(viaRes)
+          }, 1200);
+          const data2 = await r2.json();
+          return { data: data2, rttTotalMs: +(performance.now() - t1).toFixed(1) };
+        } catch (__) {}
+      }
+      return { data: { ok: false, origem: "OFFLINE" }, rttTotalMs: 0 };
+    }
+  }
+
+  function selecionarRota(modo_rota) {
+    if (modo_rota !== "AUTO_SDWAN") failoverLocalCaboCaiu = false;
+    apiPost({
+      action: "SET_ROUTE",
+      modo_rota,
+      emular_atraso_offshore: document.getElementById("chkEmularOffshore").checked
+    });
+  }
+
+  function alternarEmulacaoOffshore() {
+    apiPost({
+      action: "SET_ROUTE",
+      emular_atraso_offshore: document.getElementById("chkEmularOffshore").checked
+    });
+  }
+
+  function alternarDegradacaoCabo() {
+    degradarCaboAtivo = !degradarCaboAtivo;
+    apiPost({ action: "SET_ROUTE", degradar_rota1_4g: degradarCaboAtivo });
+  }
+
+  function zerarStats(ev) {
+    if (ev) ev.preventDefault();
+    histLocalRtt = [];
+    ultimoClientRttMs = null;
+    document.getElementById("valRttTotal").textContent = "-- ms";
+    document.getElementById("valP50P95").textContent = "-- / -- ms";
+    document.getElementById("subAmostras").textContent = "Histórico zerado";
+    apiPost({ action: "RESET_STATS" });
+  }
+
+  function alternarOccWatchdog() {
+    apiPost({ action: "SET_OCC_WATCHDOG", enabled: document.getElementById("chkOccWatchdog").checked });
+  }
+
+  function atualizarDicaCamera() {
+    const modo = document.getElementById("selModoCam").value;
+    const hint = document.getElementById("camHint");
+    const boxUrl = document.getElementById("boxUrlInput");
+    const inp = document.getElementById("inpCamUrl");
+
+    if (modo === "IP_WEBCAM") {
+      boxUrl.style.display = "block";
+      if (!inp.value || inp.value.startsWith("srt://") || inp.value.startsWith("udp://")) {
+        inp.value = estadoRpi.url_ip_webcam_sugerida;
+      }
+      hint.innerHTML =
+        `No <b>Celular Câmera</b> (USB no RPi 3), abra o <b>IP Webcam</b> &rarr; <i>Iniciar servidor</i>.<br/>` +
+        `Endereço detectado: <span class="hint-code">${estadoRpi.url_ip_webcam_sugerida}</span>`;
+    } else if (modo === "LARIX_SRT") {
+      boxUrl.style.display = "none";
+      hint.innerHTML =
+        `No <b>Larix Broadcaster</b>, configure o destino:<br/>` +
+        `<span class="hint-code">${estadoRpi.url_larix_srt_usb}</span>`;
+    } else {
+      boxUrl.style.display = "block";
+      if (inp.value === estadoRpi.url_ip_webcam_sugerida) inp.value = "udp://0.0.0.0:9000";
+      hint.innerHTML = `Informe qualquer endereço RTSP/UDP/HTTP compatível com FFmpeg.`;
+    }
+  }
+
+  async function redetectarRede() {
+    const { data } = await apiPost({ action: "DETECT_USB_NET" });
+    if (data && data.ok) {
+      estadoRpi = { ...estadoRpi, ...data };
+      document.getElementById("inpCamUrl").value = data.url_ip_webcam_sugerida;
+      atualizarDicaCamera();
+    }
+  }
+
+  async function iniciarCamera() {
+    const modo = document.getElementById("selModoCam").value;
+    const url = document.getElementById("inpCamUrl").value.trim();
+    await apiPost({
+      action: "START_VIDEO",
+      modo,
+      url,
+      porta_srt: 9000,
+      auto_protecao_video: document.getElementById("chkAutoProtVideo").checked
+    });
+    videoAtivoUi = true;
+    const baseVid = obterUrlVideoDesejada();
+    videoStreamSrcAtual = baseVid;
+    const img = document.getElementById("camStreamImg");
+    img.src = `${baseVid}?t=${Date.now()}`;
+    img.style.display = "block";
+    document.getElementById("camPlaceholder").style.display = "none";
+  }
+
+  async function pararCamera() {
+    videoAtivoUi = false;
+    videoStreamSrcAtual = "";
+    await apiPost({ action: "STOP_VIDEO" });
+    const img = document.getElementById("camStreamImg");
+    img.src = "";
+    img.style.display = "none";
+    document.getElementById("camPlaceholder").style.display = "block";
+  }
+
+  function alternarAutoProtVideo() {
+    apiPost({ action: "SET_AUTO_VIDEO_PROT", enabled: document.getElementById("chkAutoProtVideo").checked });
+  }
+
+  function atualizarBannerEstado(estado, authRevoked, acaoExtra) {
+    const box = document.getElementById("statusBanner");
+    const tit = document.getElementById("bannerTitulo");
+    const txt = document.getElementById("bannerTexto");
+
+    if (estado === 0 && !authRevoked) {
+      box.style.borderLeftColor = "#10b981";
+      box.style.background = "rgba(16,185,129,0.12)";
+      box.style.color = "#d1fae5";
+      tit.textContent = "✅ Estado 0 — Pilotagem Normal Liberada";
+      txt.textContent = acaoExtra || "LED Verde aceso: comandos chegam dentro do SLA e todos os movimentos estão liberados.";
+    } else if (estado === 1) {
+      box.style.borderLeftColor = "#f59e0b";
+      box.style.background = "rgba(245,158,11,0.15)";
+      box.style.color = "#fef3c7";
+      tit.textContent = "⚠️ Estado 1 — Modo Protegido (Avanço W Bloqueado)";
+      txt.textContent = "Câmera congelou ou latência passou de 150 ms: o ROV bloqueia o avanço para não colidir às cegas!";
+    } else if (estado === 2) {
+      box.style.borderLeftColor = "#ef4444";
+      box.style.background = "rgba(239,68,68,0.18)";
+      box.style.color = "#fee2e2";
+      tit.textContent = "🚨 Estado 2 — ROTA 8 ATIVA (< 5 ms na Borda!)";
+      txt.textContent = "Sem sinal de Macaé! O ROV acionou ré autônoma (LED S aceso por 4,5 s) e estacionou em segurança.";
+    } else if (estado === 3) {
+      box.style.borderLeftColor = "#ef4444";
+      box.style.background = "rgba(239,68,68,0.22)";
+      box.style.color = "#fee2e2";
+      tit.textContent = "🛑 Estado 3 — Umbilical Cortado (ESP32 Autônomo)";
+      txt.textContent = "Sem comunicação com o navio: o próprio ESP32 mantém o ROV parado em segurança local.";
+    } else if (estado === 4 || authRevoked) {
+      box.style.borderLeftColor = "#a855f7";
+      box.style.background = "rgba(168,85,247,0.18)";
+      box.style.color = "#f3e8ff";
+      tit.textContent = "🟣 Estado 4 — Sinal Voltou! Confirme a Retomada";
+      txt.textContent = "Por segurança, o ROV não volta a se mover sozinho: clique em CONFIRMAR RETOMADA DE CONTROLE.";
+    }
+  }
+
+  let comandoPendente = null;
+  let enviandoCmdAgora = false;
+
+  async function enviarBotao(botao, surge, sway, heave, yaw, btn) {
+    if (btn) { btn.classList.add("pressed"); setTimeout(() => btn.classList.remove("pressed"), 140); }
+    comandoPendente = { botao, surge, sway, heave, yaw };
+    if (enviandoCmdAgora) return;
+    enviandoCmdAgora = true;
+
+    while (comandoPendente) {
+      const cmd = comandoPendente;
+      comandoPendente = null;
+
+      const { data, rttTotalMs } = await apiPost({
+        action: "SEND_CMD",
+        botao: cmd.botao, surge: cmd.surge, sway: cmd.sway, heave: cmd.heave, yaw: cmd.yaw,
+        prev_client_rtt_ms: ultimoClientRttMs
+      });
+
+      if (data.ok && rttTotalMs > 0) {
+        ultimoClientRttMs = rttTotalMs;
+        histLocalRtt.push(rttTotalMs);
+        if (histLocalRtt.length > 120) histLocalRtt.shift();
+        const [p50, p95] = calcP50P95Local(histLocalRtt);
+        const elP = document.getElementById("valP50P95");
+        elP.textContent = `${p50.toFixed(1)} / ${p95.toFixed(1)} ms`;
+        elP.style.color = corPorRtt(p95);
+        document.getElementById("subAmostras").textContent = `${histLocalRtt.length} comandos medidos`;
+      }
+
+      if (rttTotalMs > 0) {
+        const elRtt = document.getElementById("valRttTotal");
+        elRtt.textContent = `${rttTotalMs.toFixed(1)} ms`;
+        elRtt.style.color = corPorRtt(rttTotalMs);
+        document.getElementById("subRttDetalhe").textContent =
+          `Rede: ${Number(data.rtt_rota_ms || 0).toFixed(0)} ms · USB ESP32: ${Number(data.rtt_usb_ms || 0).toFixed(1)} ms`;
+      }
+
+      document.getElementById("lblUltimaTecla").textContent = `Última: ${data.botao || cmd.botao}`;
+
+      if (data.origem === "OFFLINE") {
+        atualizarBannerEstado(2, true);
+      } else if (data.leds) {
+        atualizarEspelhoLeds(data.leds);
+        atualizarBannerEstado(
+          typeof data.estado === "number" ? data.estado : 0,
+          !!data.auth_revoked,
+          data.output_acao ? `Comando aplicado: ${data.output_acao}` : ""
+        );
+      }
+    }
+    enviandoCmdAgora = false;
+  }
+
+  async function resetarEsp32Usb() {
+    document.getElementById("bannerTexto").textContent = "Reiniciando comunicação USB com o ESP32 no Raspberry Pi 3...";
+    await apiPost({ action: "HARD_RESET_ESP32" });
+  }
+
+  function atualizarEspelhoLeds(leds) {
+    document.getElementById("dotW").className = "led-dot" + (leds.W ? " on-blue" : "");
+    document.getElementById("dotA").className = "led-dot" + (leds.A ? " on-blue" : "");
+    document.getElementById("dotS").className = "led-dot" + (leds.S ? " on-amber" : "");
+    document.getElementById("dotD").className = "led-dot" + (leds.D ? " on-blue" : "");
+    document.getElementById("dotQ").className = "led-dot" + (leds.Q ? " on-blue" : "");
+    document.getElementById("dotE").className = "led-dot" + (leds.E ? " on-blue" : "");
+    document.getElementById("dotVerde").className = "led-dot" + (leds.verde ? " on-green" : "");
+    document.getElementById("dotVermelho").className = "led-dot" + (leds.vermelho ? " on-red" : "");
+  }
+
+  function setFalha(fault) {
+    if (fault === "NONE") degradarCaboAtivo = false;
+    apiPost({ action: "SET_FAULT", fault });
+  }
+  function confirmarRetomada() { apiPost({ action: "CONFIRM_RESUME" }); }
+  function injetarSeqAntigo() { apiPost({ action: "INJECT_OLD_SEQ" }); }
+
+  window.addEventListener("keydown", (ev) => {
+    if (ev.repeat || ["INPUT", "SELECT", "TEXTAREA"].includes((ev.target && ev.target.tagName) || "")) return;
+    if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
+    const k = ev.key.toLowerCase();
+    if (k === "w" || ev.key === "ArrowUp")         { ev.preventDefault(); enviarBotao("CIMA", 45, 0, 0, 0, document.getElementById("btnKeyW")); }
+    else if (k === "s" || ev.key === "ArrowDown")  { ev.preventDefault(); enviarBotao("BAIXO", -35, 0, 0, 0, document.getElementById("btnKeyS")); }
+    else if (k === "a" || ev.key === "ArrowLeft")  { ev.preventDefault(); enviarBotao("ESQUERDA", 0, 0, 0, -30, document.getElementById("btnKeyA")); }
+    else if (k === "d" || ev.key === "ArrowRight") { ev.preventDefault(); enviarBotao("DIREITA", 0, 0, 0, 30, document.getElementById("btnKeyD")); }
+    else if (k === "q")                            { ev.preventDefault(); enviarBotao("SUBIR", 0, 0, -35, 0, document.getElementById("btnKeyQ")); }
+    else if (k === "e")                            { ev.preventDefault(); enviarBotao("DESCER", 0, 0, 35, 0, document.getElementById("btnKeyE")); }
+    else if (k === " ")                            { ev.preventDefault(); enviarBotao("PARAR", 0, 0, 0, 0, document.getElementById("btnKeyStop")); }
+  });
+
+  function renderizar(st) {
+    const anteriorCamIp = estadoRpi.cam_usb_ip_celular;
+    estadoRpi = st;
+
+    if (st.url_ip_webcam_sugerida && !urlInicialPreenchida) {
+      urlInicialPreenchida = true;
+      document.getElementById("inpCamUrl").value = st.url_ip_webcam_sugerida;
+      atualizarDicaCamera();
+    } else if (st.cam_usb_ip_celular !== anteriorCamIp) {
+      atualizarDicaCamera();
+    }
+
+    // Se o cabo RJ45 voltou a ficar ativo em Auto SD-WAN, testa retorno p/ Cabo a cada 1,5 s
+    const agoraMs = performance.now();
+    if (failoverLocalCaboCaiu && st.cabo_up && st.cabo_ctrl_url && st.modo_rota === "AUTO_SDWAN" && (agoraMs - ultimoProbeCaboMs > 1500)) {
+      ultimoProbeCaboMs = agoraMs;
+      fetchComTimeout(`${st.cabo_ctrl_url}/api/state?occ_hb=1&via=CABO`, { cache: "no-store" }, 350)
+        .then(r => { if (r.ok) failoverLocalCaboCaiu = false; })
+        .catch(() => {});
+    }
+
+    // Migra o canal físico do stream de vídeo se a rota mudar
+    if (videoAtivoUi && st.video_ativo) {
+      const desejado = obterUrlVideoDesejada();
+      if (desejado && desejado !== videoStreamSrcAtual) {
+        videoStreamSrcAtual = desejado;
+        document.getElementById("camStreamImg").src = `${desejado}?t=${Date.now()}`;
+      }
+    }
+
+    // 1) Cartões de conexão claros e sem poluição
+    const cTotal = (Number(st.cabo_rx_kbps || 0) + Number(st.cabo_tx_kbps || 0)).toFixed(1);
+    document.getElementById("cardCabo").className = "link-card " + (st.cabo_up ? "up" : "down");
+    document.getElementById("lblCaboStatus").textContent = st.cabo_up
+      ? `Conectado (${st.cabo_ip})`
+      : "Cabo RJ45 desconectado";
+    document.getElementById("lblCaboRate").textContent = `${cTotal} KB/s`;
+
+    const wTotal = (Number(st.wifi_rx_kbps || 0) + Number(st.wifi_tx_kbps || 0)).toFixed(1);
+    document.getElementById("cardWifi").className = "link-card " + (st.wifi_up ? "up" : "down");
+    document.getElementById("lblWifiStatus").textContent = st.wifi_up
+      ? `Conectado (${st.wifi_ip})`
+      : "Sem Wi-Fi do Celular Satélite";
+    document.getElementById("lblWifiRate").textContent = `${wTotal} KB/s`;
+
+    const uTotal = (Number(st.cam_usb_rx_kbps || 0) + Number(st.cam_usb_tx_kbps || 0)).toFixed(1);
+    document.getElementById("cardCamUsb").className = "link-card " + (st.cam_usb_up ? "up" : "down");
+    document.getElementById("lblCamStatus").textContent = st.cam_usb_up
+      ? `Pronto (${st.cam_usb_ip_celular || "USB ativo"})`
+      : "Conecte o Celular Câmera no USB";
+    document.getElementById("lblCamRate").textContent = `${uTotal} KB/s`;
+
+    // 2) Botões de Rota SD-WAN + Resumo em português simples
+    const mapBtnRota = {
+      "ROTA_1": "btnRota1",
+      "ROTA_2": "btnRota2",
+      "ROTA_4_ASSIMETRICA": "btnRota4",
+      "AUTO_SDWAN": "btnRotaAuto"
+    };
+    Object.values(mapBtnRota).forEach(id => document.getElementById(id).classList.remove("active"));
+    if (mapBtnRota[st.modo_rota]) document.getElementById(mapBtnRota[st.modo_rota]).classList.add("active");
+    document.getElementById("chkEmularOffshore").checked = !!st.emular_atraso_offshore;
+
+    const emFailover = !!(st.failover_sdwan_ativo || st.failover_fisico_ativo || failoverLocalCaboCaiu);
+    const viaCmdTxt = (st.rota_efetiva === "ROTA_2" || emFailover) ? "Celular Satélite (Wi-Fi)" : "Cabo Direto (RJ45)";
+    const viaVidTxt = (st.rota_efetiva === "ROTA_1") ? "Cabo Direto (RJ45)" : "Celular Satélite (Wi-Fi)";
+    document.getElementById("flowSummary").innerHTML = emFailover
+      ? `⚡ <b>Failover Ativo:</b> Cabo indisponível &rarr; Comando e Vídeo no <b>Celular Satélite</b>!`
+      : `<b>Agora:</b> Comando pelo <b>${viaCmdTxt}</b> &middot; Vídeo pelo <b>${viaVidTxt}</b>`;
+
+    // 3) Badges superiores enxutos
+    const rpiB = document.getElementById("rpiBadge");
+    rpiB.className = "badge b-ok";
+    rpiB.textContent = `RPi 3 Online (${Number(st.rpi_temp_c || 0).toFixed(0)}°C)`;
+
+    const rtB = document.getElementById("routeBadge");
+    rtB.className = emFailover ? "badge b-warn" : "badge b-info";
+    const nomesCurto = {
+      "ROTA_1": "Rota 1: Só Cabo",
+      "ROTA_2": "Rota 2: Só Satélite",
+      "ROTA_4_ASSIMETRICA": "Rota 4: Cabo + Satélite"
+    };
+    rtB.textContent = emFailover ? "⚡ Failover ➔ Satélite" : (nomesCurto[st.rota_efetiva] || st.rota_efetiva);
+
+    const usb = document.getElementById("usbBadge");
+    if (st.esp32_conectado && st.esp32_telemetria_ativa) {
+      usb.className = "badge b-ok";
+      usb.textContent = "ESP32 Pronto";
+    } else if (st.esp32_conectado) {
+      usb.className = "badge b-warn";
+      usb.textContent = "ESP32 Sincronizando...";
+    } else {
+      usb.className = "badge b-err";
+      usb.textContent = "ESP32 Desconectado";
+    }
+
+    const nomesEstado = {
+      0: "Estado 0: Normal",
+      1: "Estado 1: Proteção",
+      2: "Estado 2: Rota 8 (Ré)",
+      3: "Estado 3: Autônomo",
+      4: "Estado 4: Confirmar Retomada"
+    };
+    const fsm = document.getElementById("fsmBadge");
+    const cls = st.estado === 0 ? "b-ok" : (st.estado === 1 ? "b-warn" : (st.estado === 4 ? "b-wait" : "b-err"));
+    fsm.className = `badge ${cls}`;
+    fsm.textContent = nomesEstado[st.estado] ?? `Estado ${st.estado}`;
+
+    // 4) Câmera e KPIs
+    document.getElementById("camStatusSmall").textContent = st.video_recebendo
+      ? `Ao vivo (${st.video_fps} FPS)`
+      : (st.video_ativo ? "Conectando à câmera..." : "Câmera parada");
+
+    document.getElementById("valFps").textContent = `${Number(st.video_fps || 0).toFixed(1)} FPS`;
+    document.getElementById("subVideoMbps").textContent = st.video_recebendo
+      ? `${Number(st.video_mbps || 0).toFixed(2)} Mbps · quadro há ${st.video_idade_quadro_ms} ms`
+      : "0.00 Mbps · câmera desligada";
+
+    if (!histLocalRtt.length && st.rtt_amostras > 0) {
+      const elP = document.getElementById("valP50P95");
+      elP.textContent = `${Number(st.rtt_p50_ms).toFixed(1)} / ${Number(st.rtt_p95_ms).toFixed(1)} ms`;
+      elP.style.color = corPorRtt(Number(st.rtt_p95_ms));
+      document.getElementById("subAmostras").textContent = `${st.rtt_amostras} comandos medidos`;
+    }
+
+    // 5) Banner didático, 8 LEDs e botões de teste
+    if (st.leds) atualizarEspelhoLeds(st.leds);
+    if (!enviandoCmdAgora) {
+      atualizarBannerEstado(st.estado, !!st.auth_revoked, st.output_acao ? `ROV: ${st.output_acao}` : "");
+    }
+
+    document.getElementById("btnResume").disabled = !(st.auth_revoked && st.falha_ativa === "NONE");
+
+    degradarCaboAtivo = !!st.degradar_rota1_4g;
+    document.getElementById("btnFNone").className = "btn-test" + ((st.falha_ativa === "NONE" && !degradarCaboAtivo) ? " ok-active" : "");
+    document.getElementById("btnDegradarCabo").className = "btn-test" + (degradarCaboAtivo ? " warn-active" : "");
+    document.getElementById("btnFVid").className = "btn-test" + (st.falha_ativa === "FAULT_VIDEO_FREEZE" ? " warn-active" : "");
+    document.getElementById("btnFCmd").className = "btn-test" + (st.falha_ativa === "FAULT_CMD_ONLY" ? " err-active" : "");
+    document.getElementById("btnFUmb").className = "btn-test" + (st.falha_ativa === "FAULT_UMBILICAL_CUT" ? " err-active" : "");
+
+    document.getElementById("lblSeqInfo").textContent =
+      `Pacotes válidos (SEQ): #${st.seq_atual || 0} · Pacotes atrasados descartados: ${st.seq_drop || 0}`;
+
+    const evs = (st.eventos || []).slice(0, 6)
+      .map(e => `<div class="event-item">[${e.hora}] <b>${e.tipo}:</b> ${e.msg}</div>`)
+      .join("");
+    document.getElementById("eventBox").innerHTML = evs || "Nenhum evento registrado ainda.";
+  }
+
+  async function loopPollingEstado() {
+    const alvo = obterAlvoControle();
+    const vis = document.hidden ? 0 : 1;
+    const tmo = (estadoRpi.modo_rota === "AUTO_SDWAN" && alvo.reserva) ? 450 : 1400;
+
+    try {
+      const r = await fetchComTimeout(`${alvo.base}/api/state?occ_hb=1&vis=${vis}&via=${alvo.via}`, { cache: "no-store" }, tmo);
+      if (r.ok) {
+        renderizar(await r.json());
+        setTimeout(loopPollingEstado, 240);
+        return;
+      }
+    } catch (_) {}
+
+    if (alvo.reserva && alvo.reserva !== alvo.base) {
+      if (estadoRpi.modo_rota === "AUTO_SDWAN" && alvo.via === "CABO") {
+        failoverLocalCaboCaiu = true;
+      }
+      const viaRes = alvo.reserva === estadoRpi.wifi_ctrl_url ? "WIFI_FAILOVER" : "CABO";
+      try {
+        const r2 = await fetchComTimeout(`${alvo.reserva}/api/state?occ_hb=1&vis=${vis}&via=${viaRes}`, { cache: "no-store" }, 1100);
+        if (r2.ok) {
+          renderizar(await r2.json());
+          setTimeout(loopPollingEstado, 240);
+          return;
+        }
+      } catch (__) {}
+    }
+
+    const rpiB = document.getElementById("rpiBadge");
+    rpiB.className = "badge b-err";
+    rpiB.textContent = "⚠️ Sem Sinal (Rota 8 Ativa no ROV!)";
+    atualizarBannerEstado(2, true);
+    setTimeout(loopPollingEstado, 320);
+  }
+  loopPollingEstado();
+
+  function loopCronometro() {
+    const agora = performance.now();
+    const min = Math.floor(agora / 60000) % 60;
+    const seg = Math.floor(agora / 1000) % 60;
+    const ms = Math.floor(agora % 1000);
+    document.getElementById("msClock").textContent =
+      `${String(min).padStart(2, "0")}:${String(seg).padStart(2, "0")}.${String(ms).padStart(3, "0")}`;
+    requestAnimationFrame(loopCronometro);
+  }
+  requestAnimationFrame(loopCronometro);
+</script>
+</body>
+</html>

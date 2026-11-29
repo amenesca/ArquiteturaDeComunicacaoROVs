@@ -1,0 +1,354 @@
+\documentclass[11pt,a4paper]{article}
+
+% =============================================================================
+% PACOTES PADRÃO VERIFICADOS NO SISTEMA
+% =============================================================================
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.2cm, headheight=15pt]{geometry}
+\usepackage{xcolor}
+\usepackage{amsmath, amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage{fancyhdr}
+\usepackage{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric, fit, backgrounds, calc}
+\usepackage{hyperref}
+
+% Tradução limpa dos rótulos estruturais para Português
+\renewcommand{\contentsname}{Sumário Executivo e Técnico}
+\renewcommand{\tablename}{Tabela}
+\renewcommand{\figurename}{Figura}
+\renewcommand{\refname}{Referências Técnicas}
+
+% Paleta institucional (Engenharia Submarina / BRS)
+\definecolor{navyblue}{HTML}{0B2545}
+\definecolor{oceanblue}{HTML}{134074}
+\definecolor{cyanaccent}{HTML}{0077B6}
+\definecolor{emerald}{HTML}{059669}
+\definecolor{amberwarn}{HTML}{D97706}
+\definecolor{crimson}{HTML}{DC2626}
+\definecolor{softbg}{HTML}{F4F8FB}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=oceanblue,
+    urlcolor=cyanaccent,
+    pdftitle={Documentacao Completa e Guia de Pitch - Arquitetura Cabo + Satelite + Camera para ROVs},
+    pdfauthor={HackIES 2026 - Desafio 1 (BRS Robotica Submarina)}
+}
+
+% Cabeçalho e Rodapé enxutos (zero sobreposição)
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textbf{\textcolor{navyblue}{HackIES 2026 $\cdot$ Desafio 1 (D01)}} --- SD-WAN Cabo + Satélite \& Rota 8}
+\fancyhead[R]{\small\textcolor{oceanblue}{BRS Robótica Submarina}}
+\fancyfoot[L]{\small Protótipo HIL: Windows (USB-RJ45 + Wi-Fi) $\leftrightarrow$ RPi 3 $\leftrightarrow$ Câmera USB + ESP32}
+\fancyfoot[R]{\small Página \thepage}
+\renewcommand{\headrulewidth}{0.5pt}
+\renewcommand{\footrulewidth}{0.4pt}
+
+% Caixas didáticas e de Pitch
+\newtcolorbox{pitchbox}[1]{
+    colback=softbg,
+    colframe=cyanaccent,
+    fonttitle=\bfseries,
+    coltitle=white,
+    colbacktitle=oceanblue,
+    title={#1},
+    arc=3pt,
+    boxrule=0.8pt,
+    left=8pt, right=8pt, top=6pt, bottom=6pt
+}
+
+\newtcolorbox{alertbox}[1]{
+    colback=red!4!white,
+    colframe=crimson,
+    fonttitle=\bfseries,
+    coltitle=white,
+    colbacktitle=crimson,
+    title={#1},
+    arc=3pt,
+    boxrule=0.8pt,
+    left=8pt, right=8pt, top=6pt, bottom=6pt
+}
+
+\setlength{\parskip}{0.45em}
+\setlength{\parindent}{0pt}
+\emergencystretch=1.5em
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\begin{document}
+
+% =============================================================================
+% CAPA EXECUTIVA
+% =============================================================================
+\begin{titlepage}
+    \centering
+    \vspace*{0.9cm}
+    {\Large\bfseries\textcolor{cyanaccent}{HACKIES 2026 $\cdot$ DESAFIO 1 (D01) --- BRS ROBÓTICA SUBMARINA}\par}
+    \vspace{0.5cm}
+    \rule{\textwidth}{1.5pt}\\[0.45cm]
+    {\Huge\bfseries\textcolor{navyblue}{Arquitetura Híbrida SD-WAN Multi-Caminho Físico (Cabo Direto + Satélite LEO) e Contingência Autônoma para Teleoperação de ROVs}\par}
+    \vspace{0.35cm}
+    {\large\textcolor{oceanblue}{Documentação Técnica do Protótipo Portátil \textit{Hardware-in-the-Loop}, Segregação de Servidores, Painel Operacional Simplificado e Roteiro de Pitch}\par}
+    \vspace{0.4cm}
+    \rule{\textwidth}{1.5pt}\\[1.0cm]
+
+    \begin{tcolorbox}[colback=softbg, colframe=navyblue, width=0.95\textwidth, arc=4pt, boxrule=1pt, title={\textbf{Três Pilares Tecnológicos Validados em Bancada Física Real}}]
+        \begin{enumerate}[leftmargin=1.4em, itemsep=0.4em]
+            \item \textbf{SD-WAN Assimétrico com Duplo Caminho Físico Real (\textit{Rota 4} \& \textit{Hot Failover}):} Interconexão simultânea entre a estação \textbf{OCC Windows} e o \textbf{Raspberry Pi 3} via \textbf{Cabo Direto USB-RJ45 (\texttt{eth0}, meta $\le 100\text{ ms}$)} e \textbf{Celular Satélite LEO (\texttt{wlan0}, teto $\le 150\text{ ms}$)}, permitindo que comandos desçam pelo cabo enquanto o vídeo pesado sobe pelo satélite --- com comutação física automática ($< 0,45\text{ s}$) ao desconectar o cabo RJ45!
+            \item \textbf{Servidores Dedicados por Plano de Tráfego (\texttt{:8095} Controle vs.\ \texttt{:8096} Vídeo) + Câmera USB Isolada:} Recepção dedicada da câmera submarina em um segundo smartphone exclusivo via USB (\texttt{usb0}) e separação total entre os servidores HTTP (\texttt{Keep-Alive}, \texttt{TCP\_NODELAY}, QoS \texttt{IPTOS\_LOWDELAY} e \texttt{SEQ} atômico), reduzindo o custo por comando para $\mathbf{0,26\text{ ms}}$.
+            \item \textbf{Contingência Multicamadas e \textit{Failsafe} Local (Rota 8 em $< 5\text{ ms}$):} Máquina embarcada de 5 estados no \textbf{ESP32} com \textit{watchdog} independente de vídeo ($650\text{ ms}$, bloqueando avanço \texttt{W} às cegas), recuo autônomo em $1,50\text{ s}$ (LED \texttt{S} por $4,50\text{ s}$), filtro \textit{Anti-Replay} e retomada estritamente humana (\textit{Estado 4}).
+        \end{enumerate}
+    \end{tcolorbox}
+
+    \vfill
+    {\small
+    \begin{tabularx}{0.95\textwidth}{@{}l Y@{}}
+        \textbf{Estação OCC (Macaé):} & Laptop Windows + Adaptador USB-RJ45 (\texttt{192.168.50.x}) + Wi-Fi \\
+        \textbf{Enlace Primário (Rota 1):} & Cabo Ethernet RJ45 Direto $\leftrightarrow$ \texttt{eth0} (\textbf{Fibra Submarina}) \\
+        \textbf{Enlace Secundário (Rota 2):} & Smartphone 1 em Hotspot Wi-Fi $\leftrightarrow$ \texttt{wlan0} (\textbf{Satélite LEO}) \\
+        \textbf{Câmera Dedicada do ROV:} & Smartphone 2 em Tethering USB $\leftrightarrow$ \texttt{usb0} (\texttt{IP Webcam} / \texttt{SRT}) \\
+        \textbf{Borda \& Controladora ROV:} & Raspberry Pi 3 (\texttt{:8095} / \texttt{:8096}) + ESP32 (\texttt{115200 bps}, 8 LEDs) \\
+    \end{tabularx}
+    }
+    \vspace{0.7cm}
+
+    {\normalsize Novembro de 2026\par}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% =============================================================================
+% SEÇÃO 1: CONTEXTO DO PROBLEMA E ARQUITETURA FÍSICA PORTÁTIL
+% =============================================================================
+\section{Contextualização Offshore e Arquitetura Física Portátil}
+
+Transferir o piloto de ROV da embarcação marítima (\textbf{Navio RSV}) para um Centro de Operações em Terra (\textbf{OCC em Macaé--RJ}) reduz drasticamente a exposição humana offshore (\textit{People on Board} --- POB) e os custos operacionais. Entretanto, a teleoperação submarina enfrenta três desafios críticos:
+
+\begin{itemize}[leftmargin=1.5em, itemsep=0.25em]
+    \item \textbf{Assimetria radical entre Comando e Vídeo:} Comandos de propulsão têm apenas $\approx 80\text{ bytes}$, mas exigem cumprimento rigoroso da \textbf{meta ideal da banca ($\text{RTT} \le 100\text{ ms}$)} em regime nominal e \textbf{teto máximo de SLA $\le 150\text{ ms}$} em contingência satelital. Já o vídeo contínuo das câmeras consome de $2\text{ a }18\text{ Mbps}$ no sentido inverso (subida).
+    \item \textbf{Vulnerabilidade de enlaces únicos:} Cabos ópticos ou enlaces costeiros podem sofrer rompimento/degradação abrupta, enquanto satélites de órbita baixa (\textbf{Starlink LEO}) oferecem alta largura de banda, porém maior latência ($\approx 110\text{ ms}$) e \textit{jitter} ($\pm 10\text{ ms}$).
+    \item \textbf{Risco de colisão submarina:} Perder o sinal de comando ou continuar avançando com a imagem de vídeo congelada próximo a equipamentos submarinos causaria acidente severo sem atuação autônoma imediata na borda.
+\end{itemize}
+
+\subsection{Mapeamento Exato da Bancada \textit{Hardware-in-the-Loop} (Zero Roteador Externo)}
+
+Para demonstrar fisicamente cada requisito sem depender de infraestrutura fixa de auditório, projetamos uma bancada portátil com \textbf{três interfaces físicas simultâneas no Raspberry Pi 3}, detalhada na Tabela~\ref{tab:mapeamento} e na Figura~\ref{fig:topologia}.
+
+\begin{table}[H]
+\centering
+\caption{Correspondência entre os equipamentos da bancada e a arquitetura offshore real da BRS.}
+\label{tab:mapeamento}
+\small
+\begin{tabularx}{\textwidth}{@{}l l Y@{}}
+\toprule
+\textbf{Equipamento na Bancada} & \textbf{Papel Offshore} & \textbf{Função Técnica Real Executada} \\
+\midrule
+\textbf{Laptop Windows + USB-RJ45} & Zona 1: OCC Macaé & Executa o painel simplificado (\texttt{cockpit\_occ\_windows.html}) conectado simultaneamente ao Cabo RJ45 e ao Wi-Fi do Satélite, medindo RTT, P50 e P95. \\
+\addlinespace[3pt]
+\textbf{Cabo RJ45 Direto} (\texttt{eth0}) & Rota 1: Cabo / Fibra & Ligação ponto a ponto (\texttt{192.168.50.x} com DHCP local \textit{sem gateway}) entre o adaptador USB-RJ45 e o RPi 3 para baixa latência ($\le 100\text{ ms}$). \\
+\addlinespace[3pt]
+\textbf{Celular 1 Hotspot} (\texttt{wlan0}) & Rota 2: Satélite LEO & Rede sem fio independente entre o Windows e o RPi 3: escoa o vídeo pesado na Rota 4 e assume os comandos em \textit{Hot Failover} ($\le 150\text{ ms}$). \\
+\addlinespace[3pt]
+\textbf{Celular 2 USB} (\texttt{usb0}) & Câmera Submarina & Dedicado $100\%$ à captura de vídeo ao vivo (\texttt{IP Webcam :8080} ou \texttt{Larix SRT :9000}) via cabo USB direto no RPi 3, sem disputar rede WAN. \\
+\addlinespace[3pt]
+\textbf{Raspberry Pi 3 + ESP32} & Borda RSV + ROV & RPi 3 isola Controle (\texttt{:8095}) e Vídeo (\texttt{:8096}); ESP32 ($50\text{ Hz}$) comanda os 8 LEDs, filtra \texttt{SEQ} e executa a \textbf{Rota 8 ($< 5\text{ ms}$)}. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    node distance=1.0cm and 1.4cm,
+    box/.style={rectangle, rounded corners=4pt, draw=navyblue, thick, fill=softbg, align=center, font=\footnotesize, minimum height=1.2cm, inner sep=6pt},
+    linkbox/.style={rectangle, rounded corners=4pt, draw=cyanaccent, thick, fill=white, align=center, font=\scriptsize, inner sep=5pt},
+    srv/.style={rectangle, rounded corners=3pt, draw=oceanblue, thick, fill=white, align=center, font=\scriptsize, inner sep=5pt},
+    rovbox/.style={rectangle, rounded corners=4pt, draw=emerald!80!black, very thick, fill=emerald!6!white, align=center, font=\footnotesize, inner sep=6pt},
+    arr/.style={-{Stealth[length=2.4mm]}, thick, draw=oceanblue},
+    arrsat/.style={-{Stealth[length=2.4mm]}, thick, draw=amberwarn!90!black, dashed}
+]
+    % OCC Windows
+    \node[box, fill=blue!6!white] (occ) {\textbf{OCC Macaé (Terra)}\\Laptop Windows\\Cockpit Simplificado HTML\\(USB-RJ45 + Wi-Fi)};
+
+    % Dois Enlaces WAN Independentes
+    \node[linkbox, fill=cyanaccent!8!white, right=1.3cm of occ, yshift=1.0cm] (cabo) {\textbf{ROTA 1: Cabo Direto}\\Adaptador USB-RJ45 $\leftrightarrow$ \texttt{eth0}\\Rede \texttt{192.168.50.x} ($\le 100\text{ ms}$)};
+    \node[linkbox, fill=amberwarn!10!white, right=1.3cm of occ, yshift=-1.0cm] (sat) {\textbf{ROTA 2: Celular 1 (Satélite LEO)}\\Hotspot Wi-Fi $\leftrightarrow$ \texttt{wlan0}\\Vídeo + Failover ($\le 150\text{ ms}$)};
+
+    % Servidores no Raspberry Pi 3
+    \node[srv, right=1.5cm of cabo] (ctrl) {\textbf{Servidor Controle \texttt{:8095}}\\HTTP/1.1 Keep-Alive + \texttt{TCP\_NODELAY}\\QoS \texttt{LOWDELAY} + CORS Multi-IP};
+    \node[srv, right=1.5cm of sat] (vid) {\textbf{Servidor Vídeo \texttt{:8096}}\\Stream MJPEG Isolado ($\sim 22\text{ FPS}$)\\\textit{Latest-Frame} + Watchdog $650\text{ ms}$};
+
+    \begin{scope}[on background layer]
+        \node[draw=navyblue, very thick, rounded corners=6pt, fill=cyanaccent!6!white, fit=(ctrl) (vid), label={[font=\footnotesize\bfseries, text=navyblue]above:Navio RSV --- Gateway SD-WAN Raspberry Pi 3}] (rpi) {};
+    \end{scope}
+
+    % Celular 2 Câmera e ESP32
+    \node[box, fill=emerald!8!white, below=0.95cm of vid] (cam) {\textbf{Celular 2 --- Só Câmera ROV}\\Tethering USB (\texttt{usb0})\\IP Webcam \texttt{:8080} / SRT \texttt{:9000}};
+    \node[rovbox, right=1.2cm of rpi] (esp) {\textbf{ROV Submerso (ESP32)}\\Serial USB \texttt{115200 bps}\\FSM 5 Estados + \textbf{Rota 8 ($<5\text{ ms}$)}\\8 LEDs (W, A, S, D, Q, E, Vd, Vm)};
+
+    % Conexões
+    \draw[arr, <->] (occ.east) -- ++(0.35,0) |- node[pos=0.75, above, font=\scriptsize]{Cmd $\downarrow$} (cabo.west);
+    \draw[arrsat, <->] (occ.east) -- ++(0.35,0) |- node[pos=0.75, below, font=\scriptsize]{Vídeo $\uparrow$ / Reserva} (sat.west);
+    \draw[arr, <->] (cabo.east) -- (ctrl.west);
+    \draw[arrsat, <->] (sat.east) -- (vid.west);
+    \draw[arrsat, <->] (sat.east) -- (ctrl.south west);
+    \draw[arr, ->] (cam.north) -- node[right, font=\scriptsize]{USB Exclusivo (\texttt{usb0})} (vid.south);
+    \draw[arr, <->] (rpi.east) -- node[above, font=\scriptsize]{Umbilical} node[below, font=\scriptsize]{$< 5\text{ ms}$} (esp.west);
+\end{tikzpicture}%
+}
+\caption{Topologia física tri-interface: Cabo Direto USB-RJ45 (\texttt{eth0}), Celular Satélite (\texttt{wlan0}) e Celular Câmera Exclusivo (\texttt{usb0}).}
+\label{fig:topologia}
+\end{figure}
+
+% =============================================================================
+% SEÇÃO 2: PILAR 1 — SD-WAN REAL E HOT FAILOVER AO PUXAR O CABO
+% =============================================================================
+\section{Pilar 1 do Pitch: SD-WAN Multi-Caminho Físico e Hot Failover}
+
+Pelo modelo de dimensionamento com fator de cabeçalho ($O=10\%$) e margem operacional ($M=25\%$):
+\begin{equation}
+    R_{\text{dim}} = \left(\sum_{j=1}^{k} R_j\right) \times (1 + O) \times (1 + M), \qquad
+    \text{RTT}_{\text{WAN}} = D_{\text{ida }(\downarrow)} + D_{\text{volta }(\uparrow)}
+\end{equation}
+Como o Cabo Direto (\texttt{eth0}, sub-rede \texttt{192.168.50.x}) e o Hotspot do Celular Satélite (\texttt{wlan0}) possuem endereços IP distintos tanto no Windows quanto no Raspberry Pi 3, o próprio Cockpit HTML alterna dinamicamente para qual IP envia comandos (\texttt{:8095}) e de qual IP consome o vídeo (\texttt{:8096}), conforme a Tabela~\ref{tab:rotas}.
+
+\begin{table}[H]
+\centering
+\caption{Políticas operacionais do motor SD-WAN entre o Cabo Direto (\texttt{eth0}) e o Celular Satélite (\texttt{wlan0}).}
+\label{tab:rotas}
+\small
+\begin{tabularx}{\textwidth}{@{}l l l c Y@{}}
+\toprule
+\textbf{Política no Painel} & \textbf{Comando (\texttt{:8095})} & \textbf{Vídeo (\texttt{:8096})} & \textbf{RTT Emulado} & \textbf{Comportamento Físico Real na Bancada} \\
+\midrule
+\textbf{Rota 1 (Só Cabo)} & \texttt{eth0} (Cabo) & \texttt{eth0} (Cabo) & $\approx 44\text{ ms}$ ($\le 100$) & Todo o tráfego passa fisicamente pelo adaptador USB-RJ45. \\
+\addlinespace[3pt]
+\textbf{Rota 2 (Só Satélite)} & \texttt{wlan0} (Cel.\ 1) & \texttt{wlan0} (Cel.\ 1) & $\approx 110\text{ ms}$ ($\le 150$) & Operação $100\%$ sem fio pelo Celular Satélite dentro do teto SLA. \\
+\addlinespace[3pt]
+\textbf{Rota 4 (Assimétrica)} & \textbf{\texttt{eth0} (Cabo)} & \textbf{\texttt{wlan0} (Satélite)} & $\mathbf{\approx 44\text{ ms}}$ ($\le 100$) & \textbf{Modo Ideal:} comandos viajam pelo cabo sem fila enquanto o vídeo pesado sobe pelo Wi-Fi do Celular Satélite! \\
+\addlinespace[3pt]
+\textbf{Auto SD-WAN} & \texttt{eth0} $\rightarrow$ \texttt{wlan0} & \texttt{wlan0} (Satélite) & $\le 115\text{ ms}$ & \textbf{Prova de Fogo:} ao puxar o cabo RJ45 ou degradar $>150\text{ ms}$, os comandos migram sozinhos para o Satélite em $< 0,45\text{ s}$! \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{pitchbox}{Detalhe Zero-Admin no Cabo Direto (Plug-and-Play sem Gateway)}
+Ao ligar um cabo RJ45 direto entre dois computadores sem roteador, definir um \textit{Gateway Padrão} no cabo faria o Windows perder o acesso à rede Wi-Fi. Nosso script (\texttt{configurar\_\allowbreak cabo\_\allowbreak direto\_\allowbreak rpi.sh}) fixa \texttt{192.168.50.2/24} persistente (\texttt{ipv4.never-default yes}) e entrega IP automático via \texttt{dnsmasq} com \textbf{opções de Gateway e DNS vazias (\texttt{dhcp-option=3})}: o adaptador USB-RJ45 funciona \textit{Plug-and-Play} no Windows (mesmo sem permissão de Administrador!) sem interferir no Wi-Fi do Celular Satélite.
+\end{pitchbox}
+
+% =============================================================================
+% SEÇÃO 3: PILAR 2 — SERVIDORES DEDICADOS (:8095 E :8096) E CÂMERA EXCLUSIVA
+% =============================================================================
+\section{Pilar 2 do Pitch: Segregação de Servidores e Câmera Dedicada}
+
+Separar fisicamente o \textbf{Celular 2 exclusivamente para a Câmera (\texttt{usb0})} elimina qualquer disputa de rádio no smartphone que simula o satélite. Além disso, o Raspberry Pi 3 executa dois servidores HTTP multithread independentes:
+
+\begin{enumerate}[leftmargin=1.5em, itemsep=0.3em]
+    \item \textbf{Servidor de Controle na Porta \texttt{:8095}:} Implementa \texttt{HTTP/1.1 Keep-Alive} ($0,26\text{ ms}$ de overhead por tecla sem repetir \textit{handshakes} TCP), \texttt{TCP\_NODELAY} (fim do atraso de Nagle), prioridade de rádio \texttt{IPTOS\_LOWDELAY = 0x10}, cabeçalhos CORS + \texttt{Access-\allowbreak Control-\allowbreak Allow-\allowbreak Private-\allowbreak Network: true} (permitindo ao navegador Windows trocar de IP em tempo real no \textit{Hot Failover}) e trava atômica \texttt{\_tx\_seq\_lock} na numeração \texttt{SEQ}.
+    \item \textbf{Servidor de Vídeo na Porta \texttt{:8096}:} Isola completamente o fluxo MJPEG (\texttt{/video\_feed}), eliminando \textit{Head-of-Line Blocking} sobre os comandos, aplicando política \textit{Latest-Frame-Only} (zero atraso acumulado) e controle de cadência ($\approx 22\text{ FPS}$) contra \textit{bufferbloat}.
+\end{enumerate}
+
+% =============================================================================
+% SEÇÃO 4: PILAR 3 — CONTINGÊNCIA EM CAMADAS E ROTA 8 (< 5 ms)
+% =============================================================================
+\section{Pilar 3 do Pitch: Máquina de Contingência e Rota 8}
+
+A Figura~\ref{fig:fsm} apresenta os 5 estados de proteção executados em $50\text{ Hz}$ no microcontrolador \textbf{ESP32}:
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    node distance=1.3cm and 1.8cm,
+    st/.style={rectangle, rounded corners=5pt, draw=navyblue, thick, align=center, font=\scriptsize, minimum width=3.5cm, minimum height=1.25cm, inner sep=5pt},
+    trans/.style={-{Stealth[length=2.3mm]}, thick, draw=oceanblue, font=\scriptsize}
+]
+    \node[st, fill=emerald!14!white, draw=emerald!80!black] (s0) {\textbf{ESTADO 0: Normal}\\LED Verde Fixo\\Pilotagem W/A/S/D/Q/E Livre};
+    \node[st, fill=amberwarn!16!white, draw=amberwarn!90!black, right=3.2cm of s0] (s1) {\textbf{ESTADO 1: Modo Protegido}\\Verde + Vermelho Piscam\\\textbf{Avanço (W) Bloqueado!}};
+    \node[st, fill=crimson!14!white, draw=crimson, below=2.3cm of s1] (s2) {\textbf{ESTADO 2: Failsafe ROTA 8}\\Vermelho Pisca + \textbf{LED S por 4,50 s}\\Recuo Autônomo ($<5\text{ ms}$)};
+    \node[st, fill=red!22!white, draw=red!80!black, below=1.35cm of s2] (s3) {\textbf{ESTADO 3: ESP32 Autônomo}\\LED Vermelho Fixo\\Umbilical Cortado (Neutro)};
+    \node[st, fill=purple!12!white, draw=purple!80!black, left=3.2cm of s2] (s4) {\textbf{ESTADO 4: Confirmar Retomada}\\Vermelho Fixo + Verde Piscando\\Aguarda Clique Humano};
+
+    \draw[trans] (s0.12) -- node[above]{Vídeo $>650\text{ ms}$ ou RTT $>150\text{ ms}$} (s1.168);
+    \draw[trans] (s1.192) -- node[below]{Normalizou ($<1,50\text{ s}$)} (s0.348);
+    \draw[trans] (s1.south) -- node[right]{Sem sinal $\ge 1,50\text{ s}$} (s2.north);
+    \draw[trans] (s0.south east) -- node[sloped, below, pos=0.52]{Queda Total $\ge 1,50\text{ s}$} (s2.north west);
+    \draw[trans] (s2.south) -- node[right]{Corte Umbilical / $\ge 15\text{ s}$} (s3.north);
+    \draw[trans] (s2.west) -- node[above]{Link estável $3,00\text{ s}$} (s4.east);
+    \draw[trans] (s3.west) -| node[pos=0.25, below]{Link estável $3,00\text{ s}$} (s4.south);
+    \draw[trans] (s4.north) -- node[left, align=right]{\texttt{CONFIRM\_RESUME}\\(Operador)} (s0.south);
+\end{tikzpicture}%
+}
+\caption{Máquina de Estados Finitos (FSM) embarcada no ESP32 e transições de segurança submarina.}
+\label{fig:fsm}
+\end{figure}
+
+\begin{alertbox}{Três Travas Inegociáveis de Segurança Operacional}
+\begin{enumerate}[leftmargin=1.4em, itemsep=0.2em]
+    \item \textbf{Proibição de Pilotar às Cegas (\textit{Estado 1}):} Se a câmera USB congelar por $> 650\text{ ms}$, o avanço frontal (\texttt{W}) é cortado imediatamente no ESP32 mesmo que o Cabo Direto esteja perfeito.
+    \item \textbf{Rota 8 Autônoma na Borda (\textit{Estado 2}):} Se tanto o Cabo quanto o Satélite caírem por $\ge 1,50\text{ s}$, o ESP32 revoga Macaé e aciona ré autônoma (\textbf{LED \texttt{S} aceso por $4,50\text{ s}$}) em $< 5\text{ ms}$ locais.
+    \item \textbf{Filtro Anti-Replay (\texttt{SEQ}) + Retomada Humana (\textit{Estado 4}):} Pacotes atrasados ($\texttt{SEQ} \le \texttt{ultimoSeqAceito}$) são descartados em $< 200\;\mu\text{s}$, e após falha grave o ROV exige $3,00\text{ s}$ de estabilidade mais clique humano em \texttt{CONFIRMAR RETOMADA DE CONTROLE}.
+\end{enumerate}
+\end{alertbox}
+
+% =============================================================================
+% SEÇÃO 5: GUIA DIDÁTICO DO NOVO HTML SIMPLIFICADO
+% =============================================================================
+\section{Guia Visual do Painel Simplificado (\texttt{cockpit\_occ\_windows.html})}
+
+A interface foi projetada com ergonomia cognitiva limpa --- sem sensores virtuais desnecessários nem despejos brutos de código --- dividida em \textbf{3 colunas autoexplicativas} (Tabela~\ref{tab:html}):
+
+\small
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{4.2cm} >{\raggedright\arraybackslash}p{2.8cm} >{\raggedright\arraybackslash}p{8.5cm}@{}}
+\caption{Componentes essenciais do novo painel didático \texttt{cockpit\_occ\_windows.html}.} \label{tab:html} \\
+\toprule
+\textbf{Componente na Tela} & \textbf{Posição} & \textbf{Função Didática e Técnica} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Componente na Tela} & \textbf{Posição} & \textbf{Função Didática e Técnica} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+
+\textbf{4 Pílulas de Status} (\texttt{RPi 3}, \texttt{Rota}, \texttt{ESP32}, \texttt{Estado}) & Topo & Indicam instantaneamente a temperatura/conexão do RPi 3, a rota ativa (ou alerta amarelo de \textit{Failover}), prontidão do ESP32 e estado de proteção (0 a 4). \\
+\addlinespace[4pt]
+\textbf{3 Cartões de Conexões Reais} (\texttt{Cabo}, \texttt{Satélite}, \texttt{Câmera}) & Coluna 1 (Esquerda) & Mostram se cada equipamento físico está conectado, seu IP real e quantos \texttt{KB/s} estão trafegando por cada fio/rádio em tempo real. \\
+\addlinespace[4pt]
+\textbf{4 Botões de Rota SD-WAN + Chave Offshore} & Coluna 1 (Esquerda) & Alternam entre \texttt{Rota 1 (Só Cabo)}, \texttt{Rota 2 (Só Satélite)}, \texttt{Rota 4 (Assimétrica)} e \texttt{Auto SD-WAN}, mais a chave de simulação da distância marítima ($44\text{ ms} / 110\text{ ms}$). \\
+\addlinespace[4pt]
+\textbf{Visor da Câmera + Cronômetro \texttt{00:00.000}} & Coluna 2 (Centro) & Botões diretos \texttt{Ligar Câmera} / \texttt{Parar} (com opções avançadas recolhidas em menu discreto) e cronômetro de milissegundos para medição óptica \textit{Glass-to-Glass}. \\
+\addlinespace[4pt]
+\textbf{3 Cartões Grandes de KPI} (\texttt{RTT}, \texttt{P50/P95}, \texttt{FPS}) & Coluna 2 (Base) & Foco exclusivo nas métricas avaliadas pela banca: latência atual do comando, mediana P50 / percentil P95 ($\le 100\text{ ms}$ meta, $\le 150\text{ ms}$ SLA) e taxa do vídeo ao vivo. \\
+\addlinespace[4pt]
+\textbf{Faixa Explicativa + Teclado + 8 LEDs} & Coluna 3 (Direita) & Explica em linguagem simples o que está ocorrendo no ROV, permite pilotar por \texttt{W/A/S/D/Q/E/Espaço} e espelha fielmente os 8 LEDs físicos da protoboard. \\
+\addlinespace[4pt]
+\textbf{Retomada de Controle + 4 Botões de Pitch} & Coluna 3 (Base) & Permite demonstrar em 1 clique \texttt{Operação Normal}, \texttt{Cabo Lento (>150 ms)}, \texttt{Congelar Câmera} e \texttt{Cortar Sinal (Rota 8)}, além de menu recolhível para \textit{Anti-Replay} \texttt{SEQ}. \\
+\end{longtable}
+\normalsize
+
+% =============================================================================
+% SEÇÃO 6: ROTEIRO DE DEMONSTRAÇÃO AO VIVO NO PITCH
+% =============================================================================
+\section{Roteiro Prático de Demonstração para a Banca (3 a 5 Minutos)}
+
+\begin{enumerate}[leftmargin=1.5em, itemsep=0.35em]
+    \item \textbf{Apresentação Visual dos 3 Caminhos (40 s):} Aponte para a bancada e para a Coluna 1 do HTML: o \textbf{Adaptador USB-RJ45} fazendo o Cabo Submarino Direto (\texttt{eth0}), o \textbf{Celular 1} fazendo o Satélite LEO (\texttt{wlan0}) e o \textbf{Celular 2} dedicado exclusivamente à Câmera Submarina (\texttt{usb0}).
+    \item \textbf{Rota 4 Assimétrica e KPIs $\le 100\text{ ms}$ (60 s):} Ligue a câmera ao vivo, ative a simulação marítima na \textbf{Rota 4 Assimétrica} e pilote pelos LEDs (\texttt{W/A/S/D/Q/E}). Mostre o \textbf{P95 em $\approx 48\text{ ms}$ ($\le 100\text{ ms}$)} no Cabo enquanto os \texttt{KB/s} do vídeo sobem exclusivamente pelo cartão do Celular Satélite!
+    \item \textbf{Hot Failover Físico Puxando o Cabo RJ45 (60 s):} Clique em \textbf{\texttt{Auto SD-WAN}} e \textbf{desconecte fisicamente o cabo RJ45 do adaptador USB na frente dos jurados}! Mostre o aviso mudar na hora para \textbf{\texttt{Failover $\rightarrow$ Satélite}}, mantendo o LED Verde aceso e os comandos fluindo abaixo do teto SLA ($\le 150\text{ ms}$). Reconecte o cabo e mostre o retorno automático.
+    \item \textbf{Vídeo Congelado \& Rota 8 Autônoma (60 s):} Clique em \textbf{\texttt{Congelar Câmera}} para provar que o avanço \texttt{W} é bloqueado na hora (Estado 1). Em seguida, clique em \textbf{\texttt{Cortar Sinal}} (ou desligue também o Hotspot): em $1,50\text{ s}$ o ESP32 entra na \textbf{Rota 8}, piscando Vermelho e \textbf{acendendo sozinho o LED \texttt{S} (Ré) por $4,50\text{ s}$}, exigindo depois o clique humano em \textbf{\texttt{CONFIRMAR RETOMADA DE CONTROLE}}.
+\end{enumerate}
+
+\end{document}
