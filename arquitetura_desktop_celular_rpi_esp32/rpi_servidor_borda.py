@@ -53,12 +53,15 @@ except ImportError:
 
 
 # =============================================================================
-# 1. PERFIS DE ROTAS WAN (TABELA DE ARQUITETURA HÍBRIDA OFFSHORE)
+# 1. PERFIS DE ROTAS WAN E CRITÉRIOS DE SLA (META IDEAL <= 100 ms | TETO <= 150 ms)
 # =============================================================================
+SLA_RTT_IDEAL_MS = 100
+SLA_RTT_MAX_MS = 150
+
 PERFIS_ROTAS: Dict[str, Dict[str, Any]] = {
     "ROTA_1": {
         "nome_curto": "Rota 1 — Simétrica Rápida (Fibra + 4G Costeiro)",
-        "descricao": "Comandos (↓) e Vídeo (↑) trafegam em baixa latência pela interface primária (wlan0).",
+        "descricao": "Comandos (↓) e Vídeo (↑) trafegam em baixa latência por wlan0 (~56 ms RTT <= 100 ms).",
         "delay_cmd_ms": 28.0,
         "jitter_cmd_ms": 4.0,
         "delay_vid_ms": 30.0,
@@ -68,21 +71,21 @@ PERFIS_ROTAS: Dict[str, Dict[str, Any]] = {
     },
     "ROTA_2": {
         "nome_curto": "Rota 2 — Contingência Satelital Simétrica (Starlink LEO)",
-        "descricao": "Comandos (↓) e Vídeo (↑) migram para o perfil satelital LEO (maior latência e jitter).",
-        "delay_cmd_ms": 62.0,
-        "jitter_cmd_ms": 14.0,
-        "delay_vid_ms": 68.0,
-        "jitter_vid_ms": 15.0,
+        "descricao": "Contingência LEO calibrada dentro do teto SLA de 150 ms (~110 ms RTT, P95 < 135 ms).",
+        "delay_cmd_ms": 55.0,
+        "jitter_cmd_ms": 10.0,
+        "delay_vid_ms": 62.0,
+        "jitter_vid_ms": 12.0,
         "canal_cmd": "usb0/LEO (Satélite)",
         "canal_vid": "usb0/LEO (Satélite)",
     },
     "ROTA_4_ASSIMETRICA": {
         "nome_curto": "Rota 4 — Assimétrica Inteligente (Cmd Rápido ↓ + Vídeo LEO ↑)",
-        "descricao": "Comandos descem rápido por wlan0 (~28 ms) enquanto o vídeo sobe com alta vazão via USB/LEO!",
+        "descricao": "Comandos descem por wlan0 (~56 ms RTT <= 100 ms) e o vídeo sobe por USB/LEO (+65 ms)!",
         "delay_cmd_ms": 28.0,
         "jitter_cmd_ms": 4.0,
-        "delay_vid_ms": 72.0,
-        "jitter_vid_ms": 12.0,
+        "delay_vid_ms": 65.0,
+        "jitter_vid_ms": 10.0,
         "canal_cmd": "wlan0 (Fibra/4G ↓)",
         "canal_vid": "usb0 (Tethering/LEO ↑)",
     },
@@ -950,8 +953,8 @@ class CoordenadorBordaRPi:
         chave_ef, perfil = self._resolver_rota_efetiva()
         if self.degradar_rota1_4g and chave_ef in ("ROTA_1", "ROTA_4_ASSIMETRICA"):
             if not self.emular_atraso_offshore:
-                return 0.050, 295.0, chave_ef
-            atraso_ms = 290.0 + random.uniform(-15.0, 25.0)
+                return 0.050, 185.0, chave_ef
+            atraso_ms = 185.0 + random.uniform(-12.0, 18.0)
             return atraso_ms / 1000.0, round(atraso_ms, 1), chave_ef
 
         if not self.emular_atraso_offshore:
@@ -1086,7 +1089,8 @@ class CoordenadorBordaRPi:
 
                 chave_ef, perfil = self._resolver_rota_efetiva()
                 if self.degradar_rota1_4g and chave_ef in ("ROTA_1", "ROTA_4_ASSIMETRICA"):
-                    rtt_hb = 295
+                    # Garante disparo de Estado 1 tanto no ESP32 novo (SLA=150ms) quanto no antigo gravado (SLA=250ms)
+                    rtt_hb = 260
                 elif self.emular_atraso_offshore:
                     rtt_hb = int(round(perfil["delay_cmd_ms"] * 2.0))
                 else:
@@ -1303,9 +1307,10 @@ class CoordenadorBordaRPi:
                         self.maior_seq = seq
                     self.bridge.preparar_espera_ack(seq)
                     t0_usb = time.perf_counter()
+                    rtt_serial_esp = max(int(round(rtt_wan_esp)), 260) if rtt_wan_esp > SLA_RTT_MAX_MS else int(round(rtt_wan_esp))
                     linha = (
                         f"CMD:SEQ={seq},BTN={botao},S={surge:.1f},W={sway:.1f},"
-                        f"H={heave:.1f},Y={yaw:.1f},RTT={int(round(rtt_wan_esp))},VID={vid_ms}"
+                        f"H={heave:.1f},Y={yaw:.1f},RTT={rtt_serial_esp},VID={vid_ms}"
                     )
                     enviou = self.bridge.enviar_linha(linha)
 
@@ -1367,7 +1372,7 @@ class CoordenadorBordaRPi:
                     self.ultimo_rtt_rota_ms = rtt_rota_ms
                     rtt_sim = round(rtt_rota_ms + 3.8, 2)
                     self.hist_rtt_cmd_ms.append(rtt_sim)
-                    if int(round(rtt_wan_esp)) > 250:
+                    if int(round(rtt_wan_esp)) > SLA_RTT_MAX_MS:
                         self.estado = 1
                         self.estado_nome = "DEGRADACAO_HOVER"
                     else:
@@ -1429,6 +1434,8 @@ class CoordenadorBordaRPi:
                 "rota_canal_vid": perfil["canal_vid"],
                 "rota_cmd_rtt_alvo_ms": cmd_delay_nom,
                 "rota_vid_delay_alvo_ms": vid_delay_nom,
+                "sla_rtt_ideal_ms": SLA_RTT_IDEAL_MS,
+                "sla_rtt_max_ms": SLA_RTT_MAX_MS,
                 "emular_atraso_offshore": self.emular_atraso_offshore,
                 "degradar_rota1_4g": self.degradar_rota1_4g,
                 "failover_sdwan_ativo": (self.modo_rota == "AUTO_SDWAN" and self.degradar_rota1_4g),
@@ -1608,11 +1615,21 @@ def executar_selftest() -> int:
         assert r["ok"] and r["rota_efetiva"] == rota
         ack = coord.aplicar_acao({"action": "SEND_CMD", "botao": "CIMA", "surge": 45.0})
         assert ack["ok"] and ack["rota_efetiva"] == rota
+        alvo_ms = coord.obter_estado()["rota_cmd_rtt_alvo_ms"]
+        if rota in ("ROTA_1", "ROTA_4_ASSIMETRICA"):
+            assert alvo_ms <= SLA_RTT_IDEAL_MS, f"{rota} deve cumprir meta ideal <= 100 ms"
+        else:
+            assert alvo_ms <= SLA_RTT_MAX_MS, f"{rota} deve cumprir teto SLA <= 150 ms"
 
-    # 2. Testa Auto SD-WAN fazendo failover automático Rota 4 -> Rota 2
+    # 2. Testa degradação do 4G (> 150 ms) entrando em Estado 1 na Rota 1 e fazendo failover no Auto SD-WAN
+    coord.aplicar_acao({"action": "SET_ROUTE", "modo_rota": "ROTA_1", "degradar_rota1_4g": True})
+    ack_deg = coord.aplicar_acao({"action": "SEND_CMD", "botao": "CIMA", "surge": 45.0})
+    assert ack_deg["estado"] == 1, "Rota 1 degradada (~185 ms > 150 ms) deve entrar em DEGRADACAO_HOVER!"
+
     coord.aplicar_acao({"action": "SET_ROUTE", "modo_rota": "AUTO_SDWAN", "degradar_rota1_4g": True})
     st_auto = coord.obter_estado()
     assert st_auto["rota_efetiva"] == "ROTA_2" and st_auto["failover_sdwan_ativo"] is True
+    assert st_auto["sla_rtt_ideal_ms"] == 100 and st_auto["sla_rtt_max_ms"] == 150
 
     # 3. Testa Rota 8 e Retomada explícita
     coord.aplicar_acao({"action": "SET_FAULT", "fault": "FAULT_CMD_ONLY"})

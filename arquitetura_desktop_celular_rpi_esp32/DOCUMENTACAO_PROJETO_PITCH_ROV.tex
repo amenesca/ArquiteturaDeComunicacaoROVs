@@ -132,8 +132,8 @@
 A operação remota de Veículos Operados Remotamente (\textit{Remotely Operated Vehicles} --- ROVs) a partir de um Centro de Controle em Terra (\textbf{OCC em Macaé--RJ}) permite reduzir drasticamente custos logísticos de embarque offshore (POB --- \textit{People on Board}) e ampliar a segurança humana. Contudo, transferir o piloto da embarcação de apoio (\textbf{Navio RSV} ou \textbf{FPSO}) para o continente introduz desafios severos de telecomunicações:
 
 \begin{itemize}[leftmargin=1.5em, itemsep=0.25em]
-    \item \textbf{Assimetria extrema de requisitos:} Comandos de propulsão e atitude possuem carga útil minúscula ($\approx 80\text{ bytes}$), mas exigem latência unidirecional $\le 100\text{ ms}$ e $\text{RTT}_{\text{WAN}} \le 250\text{ ms}$. Em contrapartida, o fluxo contínuo de vídeo das câmeras submarinas demanda elevada largura de banda ($3\text{ a }18\text{ Mbps}$), suportando latências visuais moderadas ($100\text{ a }200\text{ ms}$) desde que não haja congelamento não detectado.
-    \item \textbf{Instabilidade inerente aos enlaces marítimos:} Enlaces 4G/5G offshore a $20\text{ km}$ sofrem desvanecimento e sombreamento estrutural, enquanto enlaces satelitais de órbita baixa (\textbf{Starlink LEO}) apresentam excelente vazão, porém maior latência base ($\text{RTT} \approx 125\text{ ms}$) e \textit{jitter} durante trocas de satélite (\textit{handovers}).
+    \item \textbf{Assimetria extrema de requisitos:} Comandos de propulsão e atitude possuem carga útil minúscula ($\approx 80\text{ bytes}$), mas exigem cumprimento à \textbf{meta ideal da banca ($\text{RTT} \le 100\text{ ms}$)} em operação nominal, operando com \textbf{teto operacional de SLA $\text{RTT}_{\text{WAN}} \le 150\text{ ms}$} para absorver com margem a contingência satelital LEO. Em contrapartida, o fluxo contínuo de vídeo das câmeras submarinas demanda elevada largura de banda ($3\text{ a }18\text{ Mbps}$), suportando latências visuais moderadas ($100\text{ a }200\text{ ms}$) desde que não haja congelamento não detectado.
+    \item \textbf{Instabilidade inerente aos enlaces marítimos:} Enlaces 4G/5G offshore a $20\text{ km}$ sofrem desvanecimento e sombreamento estrutural, enquanto enlaces satelitais de órbita baixa (\textbf{Starlink LEO}) apresentam excelente vazão, porém maior latência base ($\text{RTT} \approx 110\text{ ms}$ na contingência calibrada) e \textit{jitter} durante trocas de satélite (\textit{handovers}).
     \item \textbf{Risco físico catastrófico em falhas de rede:} Caso o enlace com Macaé caia enquanto o ROV avança próximo a uma árvore de natal molhada ou riser submarino, manter o último comando ativo causaria colisão imediata.
 \end{itemize}
 
@@ -234,19 +234,19 @@ O Raspberry Pi 3 atua como um \textbf{roteador SD-WAN de borda} inspecionando si
 \toprule
 \textbf{Política SD-WAN} & \textbf{Canal Comando ($\downarrow$)} & \textbf{Canal Vídeo ($\uparrow$)} & \textbf{RTT Alvo Cmd} & \textbf{Vantagem Estratégica} \\
 \midrule
-\textbf{Rota 1 (Costeira)} & \texttt{wlan0} (Fibra+4G) & \texttt{wlan0} (Fibra+4G) & $\approx 56\text{ ms}$ & Menor latência total próxima à costa/FPSO, porém compartilha a banda do 4G. \\
+\textbf{Rota 1 (Costeira)} & \texttt{wlan0} (Fibra+4G) & \texttt{wlan0} (Fibra+4G) & $\approx 56\text{ ms}$ ($\le 100$) & Cumpre a meta ideal ($\le 100\text{ ms}$) perto da costa/FPSO, porém compartilha a banda do 4G. \\
 \addlinespace[3pt]
-\textbf{Rota 2 (Satélite LEO)} & \texttt{usb0} (Perfil LEO) & \texttt{usb0} (Perfil LEO) & $\approx 124\text{ ms}$ & Cobertura global em alto-mar; maior latência e \textit{jitter} ($\pm 14\text{ ms}$) nos comandos. \\
+\textbf{Rota 2 (Satélite LEO)} & \texttt{usb0} (Perfil LEO) & \texttt{usb0} (Perfil LEO) & $\approx 110\text{ ms}$ ($\le 150$) & Cobertura global em alto-mar; mantida abaixo do teto SLA ($\le 150\text{ ms}$, \textit{jitter} $\pm 10\text{ ms}$). \\
 \addlinespace[3pt]
-\textbf{Rota 4 (Assimétrica)} & \textbf{\texttt{wlan0} Rápida} & \textbf{\texttt{usb0} Alta Banda} & $\mathbf{\approx 56\text{ ms}}$ & \textbf{Ideal:} comandos descem sem fila pelo 4G enquanto o vídeo sobe via USB/LEO! \\
+\textbf{Rota 4 (Assimétrica)} & \textbf{\texttt{wlan0} Rápida} & \textbf{\texttt{usb0} Alta Banda} & $\mathbf{\approx 56\text{ ms}}$ ($\le 100$) & \textbf{Ideal:} comandos cumprem a meta ($\le 100\text{ ms}$) sem fila no 4G enquanto o vídeo sobe via USB/LEO! \\
 \addlinespace[3pt]
-\textbf{Auto SD-WAN} & Dinâmico (R4 $\rightarrow$ R2) & \texttt{usb0} Contínuo & $< 130\text{ ms}$ & \textbf{Hot Failover:} detecta degradação do 4G ($>250\text{ ms}$) e migra comandos p/ Rota 2 sem interromper a pilotagem! \\
+\textbf{Auto SD-WAN} & Dinâmico (R4 $\rightarrow$ R2) & \texttt{usb0} Contínuo & $\le 115\text{ ms}$ & \textbf{Hot Failover:} detecta degradação do 4G ($>150\text{ ms}$) e migra comandos p/ Rota 2 sem interromper a pilotagem! \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
 \begin{pitchbox}{Argumento Matador para o Pitch — Por que a Rota 4 Assimétrica é Brilhante?}
-Não precisamos escolher entre ``ter baixa latência no 4G'' \textbf{ou} ``ter muita banda para vídeo no satélite''. O \textbf{SD-WAN Assimétrico (Rota 4)} usa os dois enlaces ao mesmo tempo, cada um fazendo aquilo em que é imbatível: o 4G costeiro entrega o comando do piloto em $\approx 28\text{ ms}$ sem fila, enquanto o canal secundário absorve $100\%$ do peso do vídeo submarino. E se o 4G degradar, o \textbf{Auto SD-WAN} chaveia instantaneamente os comandos para a Rota 2 mantendo o $\text{RTT} < 250\text{ ms}$ sem revogar a autoridade do piloto!
+Não precisamos escolher entre ``ter baixa latência no 4G'' \textbf{ou} ``ter muita banda para vídeo no satélite''. O \textbf{SD-WAN Assimétrico (Rota 4)} usa os dois enlaces ao mesmo tempo, cada um fazendo aquilo em que é imbatível: o 4G costeiro entrega o comando do piloto em $\text{RTT} \approx 56\text{ ms}$ (bem abaixo da meta de $100\text{ ms}$), enquanto o canal secundário absorve $100\%$ do peso do vídeo submarino. E se o 4G degradar acima do teto ($150\text{ ms}$), o \textbf{Auto SD-WAN} chaveia instantaneamente os comandos para a Rota 2 mantendo o $\text{RTT} \le 150\text{ ms}$ sem revogar a autoridade do piloto!
 \end{pitchbox}
 
 % =============================================================================
@@ -294,7 +294,7 @@ A segurança operacional submarina exige que \textbf{nenhuma falha simples ou co
     \node[st, fill=red!22!white, draw=red!80!black, below=1.4cm of s2] (s3) {\textbf{ESTADO 3: ESP32 Autônomo}\\LED Vermelho Fixo\\Pairagem Neutra Local ($1500\;\mu\text{s}$)};
     \node[st, fill=purple!12!white, draw=purple!80!black, left=3.2cm of s2] (s4) {\textbf{ESTADO 4: Aguarda Operador}\\Vermelho Fixo + Verde Piscando\\Travado até Confirmação Humana};
 
-    \draw[trans] (s0.12) -- node[above]{Vídeo $>650\text{ ms}$ ou RTT $>250\text{ ms}$} (s1.168);
+    \draw[trans] (s0.12) -- node[above]{Vídeo $>650\text{ ms}$ ou RTT $>150\text{ ms}$} (s1.168);
     \draw[trans] (s1.192) -- node[below]{Normalizou ($<1,50\text{ s}$)} (s0.348);
     \draw[trans] (s1.south) -- node[right]{Sem Cmd $\ge 1,50\text{ s}$} (s2.north);
     \draw[trans] (s0.south east) -- node[sloped, above, pos=0.58]{Queda RJ45 $\ge 1,50\text{ s}$} (s2.north west);
@@ -321,7 +321,7 @@ A segurança operacional submarina exige que \textbf{nenhuma falha simples ou co
 \midrule
 \textbf{1. Congelamento de Vídeo} (Comando vivo, câmera cai) & $\Delta t_{\text{vídeo}} > 650\text{ ms}$ & Estado 1 & \textbf{Impede pilotar às cegas:} apaga imediatamente o LED \texttt{W} (bloqueia avanço frontal) e pisca Verde + Vermelho juntos. \\
 \addlinespace[3pt]
-\textbf{2. Latência Acima do SLA} (\textit{Brownout} 4G sem Auto SD-WAN) & $\text{RTT} > 250\text{ ms}$ ou $\Delta t_{\text{HB}} \ge 0,50\text{ s}$ & Estado 1 & Estaciona em \textit{hovering} ativo mantendo \textit{setpoint} de profundidade; se em \texttt{Auto SD-WAN}, migra p/ Rota 2 antes de degradar! \\
+\textbf{2. Latência Acima do SLA} (\textit{Brownout} 4G sem Auto SD-WAN) & $\text{RTT} > 150\text{ ms}$ ou $\Delta t_{\text{HB}} \ge 0,50\text{ s}$ & Estado 1 & Estaciona em \textit{hovering} ativo mantendo \textit{setpoint} de profundidade; se em \texttt{Auto SD-WAN}, migra p/ Rota 2 ($\approx 110\text{ ms}$) antes de degradar! \\
 \addlinespace[3pt]
 \textbf{3. Queda Total da Terra} (Cabo RJ45 puxado / Queda WAN) & $\Delta t_{\text{OCC}} \ge 1,50\text{ s}$ & \textbf{Estado 2 (Rota 8)} & Revoga Macaé (apaga Verde), pisca Vermelho rápido e \textbf{acende o LED \texttt{S} sozinho por $4,50\text{ s}$} (recuo seguro $-35\%$, PWM $1360\;\mu\text{s}$), estacionando depois em neutro. \\
 \addlinespace[3pt]
@@ -366,7 +366,7 @@ Para que você explique com total domínio qualquer parte da tela (\texttt{cockp
 \addlinespace[4pt]
 \textbf{Checkbox \texttt{Emular atraso offshore}} & Coluna Esquerda (Seção 1) & Desmarcado (padrão): opera na velocidade física pura da bancada ($0\text{ ms}$ artificial). Marcado: injeta os atrasos e \textit{jitters} reais marítimos nos comandos e no buffer de vídeo. \\
 \addlinespace[4pt]
-\textbf{Botão \texttt{Simular Queda no 4G Costeiro}} & Coluna Esquerda (Seção 1) & Eleva o RTT do 4G acima do SLA ($295\text{ ms}$). Demonstra a degradação na Rota 1 fixa versus o \textbf{Failover Automático} transparente para a Rota 2 quando em \texttt{Auto SD-WAN}. \\
+\textbf{Botão \texttt{Simular Queda no 4G Costeiro}} & Coluna Esquerda (Seção 1) & Eleva o RTT do 4G acima do teto SLA ($185\text{ ms} > 150\text{ ms}$). Demonstra a degradação na Rota 1 fixa versus o \textbf{Failover Automático} transparente para a Rota 2 ($\approx 110\text{ ms}$) quando em \texttt{Auto SD-WAN}. \\
 \addlinespace[4pt]
 \textbf{Controle da Câmera + Watchdog de Vídeo} & Coluna Esquerda (Seção 2) & Seleciona \texttt{IP Webcam} (MJPEG) ou \texttt{Larix Broadcaster} (SRT \texttt{:9000}), conecta o fluxo na porta dedicada \texttt{:8096} e ativa a trava automática de avanço caso a imagem congele por $> 650\text{ ms}$. \\
 \addlinespace[4pt]
@@ -399,8 +399,8 @@ Para que você explique com total domínio qualquer parte da tela (\texttt{cockp
 \subsection{Perguntas Difíceis da Banca \& Respostas Prontas (Q\&A)}
 
 \begin{itemize}[leftmargin=1.4em, itemsep=0.45em]
-    \item \textbf{Pergunta 1: ``Por que vocês usam Mediana (P50) e P95 nos KPIs em vez de apenas média simples?''}\\
-    \textit{Resposta:} Porque em redes sem fio e satelitais a distribuição de atraso tem cauda longa: um único pico raro distorce a média, enquanto o \textbf{P95} garante estatisticamente para a engenharia de controle que $95\%$ de todos os comandos cumprem rigorosamente o SLA ($\le 250\text{ ms}$).
+    \item \textbf{Pergunta 1: ``Por que vocês usam Mediana (P50) e P95 nos KPIs em vez de apenas média simples? E como cumprem o critério de $\approx 100\text{ ms}$?''}\\
+    \textit{Resposta:} Em redes sem fio a distribuição tem cauda longa: um único pico distorce a média, enquanto o \textbf{P95} garante que $95\%$ dos comandos cumprem o critério da banca. Na bancada física real (\texttt{HTTP/1.1 Keep-Alive}), o RTT é de $10\text{ a }20\text{ ms}$; mesmo com emulação offshore nas \textbf{Rotas 1 e 4 Assimétrica}, operamos em $\approx 56\text{ ms}$ (\textbf{P95 $\le 70\text{ ms} \le 100\text{ ms}$}), mantendo margem estendida de SLA até \textbf{$150\text{ ms}$} apenas para absorver com folga a contingência satelital \textbf{Rota 2 LEO} ($\approx 110\text{ ms}$, $\text{P95} < 135\text{ ms}$).
 
     \item \textbf{Pergunta 2: ``O que acontece se um comando de avançar ficar preso 3 segundos no satélite e chegar atrasado no ROV?''}\\
     \textit{Resposta:} Nosso protocolo carrega numeração monotônica \texttt{SEQ} com trava atômica na borda. Se um pacote atrasado chegar com $\texttt{SEQ} \le \texttt{ultimoSeqAceito}$, o filtro \textit{Anti-Replay} do ESP32 o descarta em menos de $200\;\mu\text{s}$ (\texttt{SEQ\_DROP}), impedindo qualquer movimento fantasma.

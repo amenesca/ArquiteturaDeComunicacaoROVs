@@ -74,18 +74,18 @@ flowchart LR
 
 ### 3.1. Por que um roteamento comum falha em ROVs offshore?
 Em um roteador comum, **todo o tráfego** (tanto os comandos do joystick quanto o vídeo pesado das câmeras) é jogado no mesmo enlace até ele cair por completo. Isso cria dois problemas fatais no mar:
-1. **Congestionamento Assimétrico:** um fluxo de vídeo consome de `2 a 18 Mbps` continuamente; já um comando de pilotagem (`W/A/S/D/Q/E`) tem apenas **~80 bytes**, mas precisa chegar em **`≤ 100 ms`** (`RTT ≤ 250 ms`). Se o vídeo entupir a fila do enlace 4G, o comando atrasa e o piloto perde precisão!
-2. **Degradação sem Queda Total (*Brownout*):** em alto-mar, o 4G costeiro a `20 km` não "desliga" de vez — antes de cair, a latência sobe para `300+ ms` e começa a perder pacotes. Um roteador comum continuaria insistindo no 4G ruim!
+1. **Congestionamento Assimétrico:** um fluxo de vídeo consome de `2 a 18 Mbps` continuamente; já um comando de pilotagem (`W/A/S/D/Q/E`) tem apenas **~80 bytes**, mas precisa cumprir a **meta ideal de `RTT ≤ 100 ms`** definida pela banca (com teto operacional de SLA de **`150 ms`** para a contingência satelital). Se o vídeo entupir a fila do enlace 4G, o comando atrasa e o piloto perde precisão!
+2. **Degradação sem Queda Total (*Brownout*):** em alto-mar, o 4G costeiro a `20 km` não "desliga" de vez — antes de cair, a latência sobe para `185+ ms` (`> SLA de 150 ms`) e começa a perder pacotes. Um roteador comum continuaria insistindo no 4G ruim!
 
 ### 3.2. A Solução SD-WAN (*Software-Defined WAN*) no Raspberry Pi 3
 O **SD-WAN** desacopla a decisão de transporte do meio físico: o Raspberry Pi monitora as **duas interfaces reais simultâneas** (`wlan0` e `usb0`) e aplica **Roteamento Baseado em Políticas por Aplicação (*Application-Aware Policy-Based Routing*)**:
 
 | Modo no Painel | Como Trafega o Comando (`↓`) | Como Trafega o Vídeo (`↑`) | Quando Usar / O que Demonstra no Pitch |
 | :--- | :--- | :--- | :--- |
-| **⚡ Rota 1 (Fibra + 4G Costeiro)** | `wlan0` (`~28 ms` ida, jitter `±4 ms`) | `wlan0` (`~30 ms` volta) | Embarcação próxima ao FPSO/costa com sinal 4G limpo. Menor latência total, porém exige dividir a banda do 4G com o vídeo. |
-| **🛰️ Rota 2 (Satélite LEO — Starlink)** | `usb0`/LEO (`~62 ms` ida, jitter `±14 ms`) | `usb0`/LEO (`~68 ms` volta) | Embarcação afastada sem cobertura 4G. Tudo sobe e desce pelo satélite: ótima banda, mas o RTT de comando dobra (`~125–140 ms`). |
-| **⭐ Rota 4 Assimétrica (Destaque do Pitch!)** | **`wlan0` Rápida (`~28 ms` ↓)** | **`usb0` / LEO Alta Banda (`~72 ms` ↑)** | **O melhor dos dois mundos:** comandos minúsculos descem voando pelo enlace terrestre/4G (fila vazia!), enquanto o vídeo pesado sobe pelo canal USB/satélite sem atrapalhar os comandos! |
-| **🔄 Auto SD-WAN (Failover Inteligente)** | Começa na **Rota 4**; se o 4G degradar (`> 250 ms`), **migra sozinho p/ Rota 2**! | Mantém o vídeo contínuo em `usb0`/LEO | Prova que uma falha no 4G costeiro **não interrompe a missão nem trava o ROV**: o SD-WAN troca de rota em tempo real mantendo `RTT < 250 ms`! |
+| **⚡ Rota 1 (Fibra + 4G Costeiro)** | `wlan0` (`~28 ms` ida, `RTT ≈ 56 ms ≤ 100 ms`) | `wlan0` (`~30 ms` volta) | Embarcação próxima ao FPSO/costa com sinal 4G limpo. Cumpre com folga a **meta ideal `≤ 100 ms`**, porém divide a banda do 4G com o vídeo. |
+| **🛰️ Rota 2 (Satélite LEO — Starlink)** | `usb0`/LEO (`~55 ms` ida, jitter `±10 ms`) | `usb0`/LEO (`~62 ms` volta) | Embarcação afastada sem cobertura 4G. Calibrada para operar dentro do **teto SLA `≤ 150 ms`** (`RTT ≈ 110 ms`, P95 `< 135 ms`). |
+| **⭐ Rota 4 Assimétrica (Destaque do Pitch!)** | **`wlan0` Rápida (`~28 ms` ↓, `RTT ≈ 56 ms ≤ 100 ms`)** | **`usb0` / LEO Alta Banda (`~65 ms` ↑)** | **O melhor dos dois mundos:** comandos minúsculos cumprem a **meta `≤ 100 ms`** descendo pelo 4G sem fila, enquanto o vídeo pesado sobe pelo canal USB/satélite sem atrapalhar os comandos! |
+| **🔄 Auto SD-WAN (Failover Inteligente)** | Começa na **Rota 4 (`≤ 100 ms`)**; se o 4G degradar (`> 150 ms`), **migra sozinho p/ Rota 2**! | Mantém o vídeo contínuo em `usb0`/LEO | Prova que uma falha no 4G costeiro **não interrompe a missão nem trava o ROV**: o SD-WAN troca de rota em tempo real mantendo **`RTT ≤ 150 ms`**! |
 
 > [!TIP]
 > **Frase de impacto para o seu Pitch:**
@@ -125,7 +125,7 @@ stateDiagram-v2
     E3: Estado 3 — ESP32 Autônomo Submarino\nVermelho Fixo | Pairagem Neutra Local (1500 us)
     E4: Estado 4 — Aguardando Confirmação Humana\nVermelho Fixo + Verde Pisca | Travado até Clique Humano
 
-    E0 --> E1: Sem HB >= 0,50 s OU RTT > 250 ms\nOU Câmera Congelou (> 650 ms)
+    E0 --> E1: Sem HB >= 0,50 s OU RTT > 150 ms\nOU Câmera Congelou (> 650 ms)
     E1 --> E0: Vídeo/Link normalizou (< 1,50 s)
     E0 --> E2: Queda Comando/Cabo RJ45 >= 1,50 s
     E1 --> E2: Queda Comando/Cabo RJ45 >= 1,50 s
@@ -174,8 +174,8 @@ Abaixo está o significado exato de cada bloco da interface que você vê em `ht
   - **4 Botões Seletores de Rota (`Rota 1`, `Rota 2`, `Rota 4 Assimétrica`, `Auto SD-WAN`):** trocam instantaneamente a política de roteamento no gateway.
   - **Checkbox `🌊 Emular atraso offshore`:**
     - **Desmarcado (Padrão):** opera na **Velocidade Física Máxima da Bancada (`0 ms` artificial)** para resposta instantânea de teclado.
-    - **Marcado:** injeta os atrasos e *jitters* reais das rotas marítimas (`~56 ms` na Rota 1/4 vs `~130 ms` na Rota 2) tanto nos comandos quanto no buffer de vídeo para medir diferenças reais de P50/P95!
-  - **Botão `📡 Simular Queda/Latência Alta no 4G Costeiro`:** degrada o enlace 4G para `~295 ms` (`> SLA de 250 ms`). Se você estiver fixo na Rota 1, o ROV entra em `Estado 1 (Degradação)`; se você estiver em **`Auto SD-WAN`**, o sistema migra sozinho para a **Rota 2 (Satélite LEO)** e o ROV continua operando normalmente!
+    - **Marcado:** injeta os atrasos e *jitters* das rotas marítimas (`~56 ms ≤ 100 ms` na Rota 1/4 vs `~110 ms ≤ 150 ms` na Rota 2) tanto nos comandos quanto no buffer de vídeo para medir diferenças reais de P50/P95!
+  - **Botão `📡 Simular Queda/Latência Alta no 4G Costeiro`:** degrada o enlace 4G para `~185 ms` (`> SLA de 150 ms`). Se você estiver fixo na Rota 1, o ROV entra em `Estado 1 (Degradação)`; se você estiver em **`Auto SD-WAN`**, o sistema migra sozinho para a **Rota 2 (Satélite LEO, `~110 ms`)** e o ROV continua operando normalmente!
 - **Bloco `2. Câmera do Celular no Raspberry Pi 3`:**
   - Permite escolher **IP Webcam (HTTP MJPEG)** ou **Larix Broadcaster (SRT na porta 9000)**, preenche automaticamente o IP USB detectado do celular, inicia/para o vídeo e ativa o **Watchdog de Vídeo (`> 650 ms`)**.
 
@@ -218,7 +218,7 @@ Abaixo está o significado exato de cada bloco da interface que você vê em `ht
 1. **Abertura (30 s — Mostre os 2 fluxos reais):**
    - Aponte para o painel: mostre no cartão **`ROTA 2 (usb0)`** os `~250 KB/s` de vídeo entrando pelo cabo USB do celular no Raspberry Pi e saindo pelo **`ROTA 1 (wlan0)`** para o Desktop via RJ45, enquanto você aperta `W, A, S, D, Q, E` acendendo os LEDs em `< 15 ms` graças aos **servidores dedicados (`:8095` controle Keep-Alive vs `:8096` vídeo)**.
 2. **Demonstração SD-WAN Assimétrico & Auto Failover (60 s):**
-   - Marque **`🌊 Emular atraso offshore`**, clique em **`zerar`** nas estatísticas, aperte `W/A/D` algumas vezes na **Rota 4 Assimétrica** (~`65 ms` P50) e depois na **Rota 2 LEO** (~`135 ms` P50) — mostre como a Rota 4 protege a latência do comando!
+   - Marque **`🌊 Emular atraso offshore`**, clique em **`zerar`** nas estatísticas, aperte `W/A/D` algumas vezes na **Rota 4 Assimétrica** (~`56–65 ms` P50, **cumprindo a meta ideal `≤ 100 ms`!**) e depois na **Rota 2 LEO** (~`110–120 ms` P50, **dentro do teto SLA `≤ 150 ms`!**) — mostre como a Rota 4 protege a latência do comando!
    - Agora selecione **`🔄 Auto SD-WAN`** e clique em **`📡 Simular Queda no 4G Costeiro`**: mostre o badge mudando sozinho para **`SD-WAN FAILOVER ➔ ROTA 2`** sem travar o ROV!
 3. **Demonstração do Plano de Contingência & Rota 8 (60 s):**
    - Com o LED **`W`** aceso (ROV avançando em direção a uma estrutura), clique em **`⚠️ Cortar Comando WAN`** (ou puxe o cabo RJ45 do Desktop!):

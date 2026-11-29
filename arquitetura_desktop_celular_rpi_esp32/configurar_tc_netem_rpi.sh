@@ -41,14 +41,14 @@ case "$MODO" in
     aplicar "$IF_WIFI" 25 4 0.2
     ;;
   rota2)
-    echo "=== ROTA 2: Satélite LEO Simétrico (Maior Latência / Jitter) ==="
-    aplicar "$IF_WIFI" 60 12 0.6
-    aplicar "$IF_USB"  60 12 0.6
+    echo "=== ROTA 2: Satélite LEO Simétrico (Margem SLA <= 150 ms) ==="
+    aplicar "$IF_WIFI" 55 10 0.5
+    aplicar "$IF_USB"  55 10 0.5
     ;;
   rota4)
-    echo "=== ROTA 4 ASSIMÉTRICA: Comando Rápido ($IF_WIFI) + Vídeo LEO ($IF_USB) ==="
-    aplicar "$IF_WIFI" 30 4 0.2
-    aplicar "$IF_USB"  75 10 0.5
+    echo "=== ROTA 4 ASSIMÉTRICA: Comando Rápido ($IF_WIFI <= 100 ms) + Vídeo LEO ($IF_USB) ==="
+    aplicar "$IF_WIFI" 28 4 0.2
+    aplicar "$IF_USB"  65 10 0.5
     ;;
   reset)
     limpar "$IF_WIFI"

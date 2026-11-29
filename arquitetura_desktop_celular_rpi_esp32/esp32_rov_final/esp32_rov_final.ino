@@ -32,7 +32,7 @@ const unsigned long BAUD_SERIAL             = 115200;
 const unsigned long CICLO_CONTROLE_MS       = 20;     // 50 Hz
 const unsigned long INTERVALO_TELEMETRIA_MS = 100;    // 10 Hz
 
-const unsigned long SLA_RTT_MAX_MS          = 250;
+const unsigned long SLA_RTT_MAX_MS          = 150;    // Meta ideal banca: <= 100 ms (Rotas 1/4 ~56 ms); teto SLA c/ margem LEO: 150 ms
 const unsigned long TIMEOUT_DEGRADACAO_MS   = 500;    // 0,50 s -> Estado 1
 const unsigned long TIMEOUT_WATCHDOG_MS     = 1500;   // 1,50 s -> Estado 2 (Rota 8)
 const unsigned long DURACAO_RECUO_SEG_MS    = 4500;   // 4,50 s recuo seguro

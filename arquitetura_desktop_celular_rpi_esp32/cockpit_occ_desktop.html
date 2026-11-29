@@ -183,16 +183,16 @@
 
     <div class="route-btns">
       <button id="btnRota1" class="btn-route" onclick="selecionarRota('ROTA_1')">
-        ⚡ <b>Rota 1 (4G/Fibra)</b><br/><span style="font-size:0.66rem; color:var(--muted);">Cmd ↓ + Vídeo ↑ rápidos</span>
+        ⚡ <b>Rota 1 (4G/Fibra)</b><br/><span style="font-size:0.66rem; color:var(--muted);">Cmd ↓ + Vídeo ↑ (~56 ms ≤ 100 ms)</span>
       </button>
       <button id="btnRota2" class="btn-route" onclick="selecionarRota('ROTA_2')">
-        🛰️ <b>Rota 2 (Satélite LEO)</b><br/><span style="font-size:0.66rem; color:var(--muted);">Cmd ↓ + Vídeo ↑ maior RTT</span>
+        🛰️ <b>Rota 2 (Satélite LEO)</b><br/><span style="font-size:0.66rem; color:var(--muted);">Contingência (~110 ms ≤ 150 ms)</span>
       </button>
       <button id="btnRota4" class="btn-route active" onclick="selecionarRota('ROTA_4_ASSIMETRICA')">
-        ⭐ <b>Rota 4 Assimétrica</b><br/><span style="font-size:0.66rem; color:var(--muted);">Cmd wlan0 ↓ + Vídeo USB ↑</span>
+        ⭐ <b>Rota 4 Assimétrica</b><br/><span style="font-size:0.66rem; color:var(--muted);">Cmd wlan0 (~56 ms) + Vídeo USB</span>
       </button>
       <button id="btnRotaAuto" class="btn-route" onclick="selecionarRota('AUTO_SDWAN')">
-        🔄 <b>Auto SD-WAN</b><br/><span style="font-size:0.66rem; color:var(--muted);">Failover Rota 4 ➔ Rota 2</span>
+        🔄 <b>Auto SD-WAN</b><br/><span style="font-size:0.66rem; color:var(--muted);">Failover p/ Rota 2 (&le; 150 ms)</span>
       </button>
     </div>
 
@@ -265,7 +265,7 @@
 
     <div class="kpi-row">
       <div class="mini">
-        <div class="klabel"><span>Ida e Volta Cmd (OCC↔ESP32)</span></div>
+        <div class="klabel"><span>Ida e Volta Cmd (OCC↔ESP32)</span><span>&le;100 / 150 ms</span></div>
         <div id="valRttTotal" class="kval" style="color:#00ffcc;">-- ms</div>
         <div id="subRttUsb" class="ksub">Rota: -- ms | USB: -- ms | Chip: -- µs</div>
       </div>
@@ -274,8 +274,8 @@
           <span>Mediana (P50) / P95</span>
           <a href="#" onclick="zerarStats(event)" style="color:#38bdf8; text-decoration:none;">zerar</a>
         </div>
-        <div id="valP50P95" class="kval" style="color:#fde68a;">-- / -- ms</div>
-        <div id="subAmostras" class="ksub">Amostras: 0 comandos</div>
+        <div id="valP50P95" class="kval" style="color:#34d399;">-- / -- ms</div>
+        <div id="subAmostras" class="ksub">Meta &le; 100 ms | SLA &le; 150 ms (0 cmds)</div>
       </div>
       <div class="mini">
         <div class="klabel"><span>Canais da Rota Efetiva</span></div>
@@ -431,6 +431,12 @@
   let ultimoClientRttMs = null;
   let histLocalRtt = [];
   let degradar4GAtivo = false;
+
+  function corPorRtt(ms) {
+    if (ms <= 100) return "#00ffcc";
+    if (ms <= 150) return "#fbbf24";
+    return "#fca5a5";
+  }
 
   function calcP50P95Local(arr) {
     if (!arr.length) return [0, 0];
@@ -592,11 +598,15 @@
         histLocalRtt.push(rttTotalMs);
         if (histLocalRtt.length > 120) histLocalRtt.shift();
         const [p50, p95] = calcP50P95Local(histLocalRtt);
-        document.getElementById("valP50P95").textContent = `${p50.toFixed(1)} / ${p95.toFixed(1)} ms`;
-        document.getElementById("subAmostras").textContent = `Amostras: ${histLocalRtt.length} comandos`;
+        const elP = document.getElementById("valP50P95");
+        elP.textContent = `${p50.toFixed(1)} / ${p95.toFixed(1)} ms`;
+        elP.style.color = corPorRtt(p95);
+        document.getElementById("subAmostras").textContent = `Meta ≤ 100 ms | SLA ≤ 150 ms (${histLocalRtt.length} cmds)`;
       }
 
-      document.getElementById("valRttTotal").textContent = `${rttTotalMs.toFixed(1)} ms`;
+      const elRtt = document.getElementById("valRttTotal");
+      elRtt.textContent = `${rttTotalMs.toFixed(1)} ms`;
+      elRtt.style.color = corPorRtt(rttTotalMs);
       document.getElementById("subRttUsb").textContent =
         `Rota: ${Number(data.rtt_rota_ms || 0).toFixed(0)} ms | USB: ${Number(data.rtt_usb_ms || 0).toFixed(1)} ms | Chip: ${data.esp_proc_us || 0} µs`;
       document.getElementById("valBotao").textContent = data.botao || cmd.botao;
@@ -700,7 +710,7 @@
       btnDeg.style.borderColor = "#f59e0b";
       btnDeg.textContent = st.failover_sdwan_ativo
         ? "⚡ 4G Degradado ➔ AUTO SD-WAN EM FAILOVER ATIVO NA ROTA 2 (Clique p/ restaurar 4G)"
-        : "⚠️ 4G Costeiro Degradado (> 250 ms)! Clique p/ restaurar ou mude p/ Auto SD-WAN";
+        : "⚠️ 4G Costeiro Degradado (> 150 ms SLA)! Clique p/ restaurar ou mude p/ Auto SD-WAN";
     } else {
       btnDeg.style.background = "";
       btnDeg.style.borderColor = "#38bdf8";
@@ -765,8 +775,10 @@
 
     // KPIs
     if (!histLocalRtt.length && st.rtt_amostras > 0) {
-      document.getElementById("valP50P95").textContent = `${Number(st.rtt_p50_ms).toFixed(1)} / ${Number(st.rtt_p95_ms).toFixed(1)} ms`;
-      document.getElementById("subAmostras").textContent = `Amostras: ${st.rtt_amostras} comandos`;
+      const elP = document.getElementById("valP50P95");
+      elP.textContent = `${Number(st.rtt_p50_ms).toFixed(1)} / ${Number(st.rtt_p95_ms).toFixed(1)} ms`;
+      elP.style.color = corPorRtt(Number(st.rtt_p95_ms));
+      document.getElementById("subAmostras").textContent = `Meta ≤ 100 ms | SLA ≤ 150 ms (${st.rtt_amostras} cmds)`;
     }
     document.getElementById("valFpsMbps").textContent = `${Number(st.video_fps || 0).toFixed(1)} FPS · ${Number(st.video_mbps || 0).toFixed(2)} Mbps`;
     document.getElementById("subIdadeFrame").textContent = st.video_idade_quadro_ms >= 0 ? `Último quadro RPi3: ${st.video_idade_quadro_ms} ms` : "Sem quadros";

@@ -83,12 +83,12 @@ flowchart TD
 ### 2.3 RTT (*Round-Trip Time*, "tempo de ida e volta")
 - 📘 **O que é:** o tempo **da ida somado ao da volta**: você manda um comando e espera a confirmação voltar.
 - 🍕 **Analogia:** gritar num cânion e esperar o eco.
-- 🔧 **No projeto:** o KPI `Ida e Volta Cmd` do HTML é um RTT. O limite do desafio é **RTT ≤ 250 ms**.
+- 🔧 **No projeto:** o KPI `Ida e Volta Cmd` do HTML é um RTT. A meta ideal da banca é **RTT ≤ 100 ms** (Rotas 1 e 4 operam em ~56 ms), com teto operacional de **SLA ≤ 150 ms** para absorver a contingência satelital (Rota 2).
 
 ### 2.4 Jitter
 - 📘 **O que é:** a **variação** da latência de um pacote para outro.
 - 🍕 **Analogia:** um ônibus que ora leva 20 min, ora 5 min, ora 40 min. A média pode ser boa, mas você nunca sabe quando chega.
-- 🔧 **No projeto:** a Rota 2 (satélite) tem jitter maior (±14 ms) que a Rota 1 (±4 ms).
+- 🔧 **No projeto:** a Rota 2 (satélite) tem jitter maior (±10 ms) que a Rota 1 (±4 ms).
 
 ### 2.5 Perda de pacotes
 - 📘 **O que é:** a porcentagem de dados que **se perdem** no caminho e nunca chegam.
@@ -97,7 +97,7 @@ flowchart TD
 
 ### 2.6 SLA (*Service Level Agreement*)
 - 📘 **O que é:** o **limite combinado** de qualidade que o serviço precisa cumprir.
-- 🔧 **No projeto:** o SLA é **RTT ≤ 250 ms**. Acima disso o ROV entra em degradação (Estado 1).
+- 🔧 **No projeto:** trabalhamos com dois níveis: **meta ideal ≤ 100 ms** (operação nominal na Rota 1 e Rota 4) e **teto operacional SLA ≤ 150 ms** (contingência satelital LEO na Rota 2). Acima de 150 ms o ROV entra em degradação (Estado 1).
 
 ### 2.7 Média, Mediana (P50) e P95
 - 📘 **O que é:** formas de resumir muitas medições.
@@ -295,7 +295,7 @@ flowchart TD
 - 📘 **O que é:**
   - **Fibra:** cabo de vidro com luz. É rápida, estável e tem pouca latência.
   - **4G/LTE/5G:** rede celular. Tem boa latência, mas alcance limitado no mar (~20 km da costa).
-  - **LEO (*Low Earth Orbit*):** satélites de **órbita baixa**. Cobrem o mar aberto e têm boa banda, mas latência maior (~125 ms).
+  - **LEO (*Low Earth Orbit*):** satélites de **órbita baixa**. Cobrem o mar aberto e têm boa banda, mas latência maior (~110 ms na nossa contingência calibrada).
   - **Starlink:** a rede de satélites LEO da SpaceX.
 - 🔧 **No projeto:** na bancada, `wlan0` **representa** Fibra/4G e `usb0` **representa** o satélite LEO.
 
@@ -328,7 +328,7 @@ flowchart TD
 - 📘 **O que é:**
   - **Failover:** a **troca automática** para o caminho reserva quando o principal falha.
   - **Hot Failover:** a troca é tão rápida que o usuário **nem percebe**.
-- 🔧 **No projeto:** o modo `Auto SD-WAN` migra da Rota 4 para a Rota 2 quando o 4G passa de 250 ms.
+- 🔧 **No projeto:** o modo `Auto SD-WAN` migra da Rota 4 para a Rota 2 quando o 4G passa de 150 ms.
 
 ### 6.8 VPN, WireGuard e IPsec
 - 📘 **O que é:**
