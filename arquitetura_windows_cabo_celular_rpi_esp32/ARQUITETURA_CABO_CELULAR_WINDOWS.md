@@ -17,7 +17,7 @@ Este documento apresenta de forma **didática, completa e rastreável ao código
 | :--- | :--- | :--- |
 | **Laptop Windows + Adaptador USB-RJ45** | USB-RJ45 (Cabo) + Wi-Fi (Celular 1) + Túnel `rov_occ_windows` (`10.88.0.1`) | **Etapa 1 — Zona 1 (OCC Macaé em Terra):** console do piloto executando o painel `cockpit_occ_windows.html`, medindo RTT, P50/P95 e chaveando rotas. |
 | **Cabo de Rede RJ45 Direto** | Adaptador USB-RJ45 (`192.168.50.1`) ↔ `eth0` do RPi 3 (`192.168.50.2`) | **Etapa 2 — Rota 1 (Cabo / Fibra Submarina Direta):** enlace primário determinístico de ultrabaixa latência (`Meta ideal ≤ 100 ms`). |
-| **Celular 1 (Só Hotspot Wi-Fi)** | Conecta o Wi-Fi do Windows e o `wlan0` do RPi 3 | **Etapa 2 — Rota 2 (Satélite LEO / Starlink):** enlace sem fio independente para subida do vídeo pesado (Rota 4) e **Hot Failover** automático se o cabo cair (`Teto SLA ≤ 150 ms`). |
+| **Celular 1 (Só Hotspot Wi-Fi)** | Conecta o Wi-Fi do Windows e o `wlan0` do RPi 3 | **Etapa 2 — Rota 2 (Satélite LEO / Starlink):** enlace sem fio independente para subida do vídeo pesado na Rota 4 (`Teto SLA ≤ 150 ms`); em **Auto SD-WAN**, se o Satélite cair, o sistema migra tudo automaticamente para operar **exclusivamente pela Fibra**! |
 | **Túnel VPN WireGuard (`wg0`)** | `10.88.0.1/24` (Windows) ↔ `10.88.0.2/24` (RPi 3 `:51820/udp`, `MTU 1420`) | **Etapa 3 — Segurança Cibernética WAN:** túnel criptografado *Kernel-to-Kernel* (`ChaCha20-Poly1305`) protegendo comandos e vídeo sem degradar a latência (`< 1 ms`). |
 | **Celular 2 (Só Cabo USB no RPi 3)** | Cabo USB ↔ Porta USB do RPi 3 (`usb0`) | **Etapa 4 — Câmera Submarina do ROV:** dedicado 100% à captura de vídeo ao vivo via **IP Webcam (`:8080`)** ou **Larix Broadcaster SRT (`:9000`)**, sem disputar Wi-Fi. |
 | **Raspberry Pi 3** | Recebe Cabo (`eth0`), Wi-Fi (`wlan0`), Túnel (`wg0`), Câmera (`usb0`) e ESP32 | **Etapa 4 — Zona 3/4 (Navio RSV / Computador de Borda SD-WAN):** segrega Servidor de Controle (`:8095`) e Servidor de Vídeo (`:8096`), vigia watchdogs e ponteia a serial. |
@@ -30,7 +30,7 @@ Este documento apresenta de forma **didática, completa e rastreável ao código
 ```mermaid
 flowchart LR
     subgraph E1["ETAPA 1 · OCC Macaé (Laptop Windows)"]
-        UI["Navegador: cockpit_occ_windows.html\n• Sonda de Rotas + Auto Failover\n• KPIs P50/P95 + Cronômetro 00:00.000"]
+        UI["Navegador: cockpit_occ_windows.html\n• Auto Failover Satélite ➔ Só Fibra\n• KPIs P50/P95 + Telemetria ROV 10 Hz"]
         WGC["🔐 Serviço WireGuard Windows\n10.88.0.1/24 (MTU 1420)"]
         ADAP["🔌 USB-RJ45\n192.168.50.1/24"]
         WWIN["📶 Placa Wi-Fi\nRede Hotspot"]
@@ -81,14 +81,14 @@ flowchart LR
 ### Etapa 1 — Console em Terra (OCC Macaé no Laptop Windows)
 
 1. **Interface Web Reativa Zero-Dependência (`HTML5 + CSS Grid + JavaScript Nativo`):**
-   - **Como funciona:** roda inteiramente no navegador sem frameworks pesados nem bibliotecas externas da internet (funciona 100% *offline* em qualquer bancada de Pitch). Divide a operação em 3 colunas limpas: *Conexões & Rotas*, *Vídeo & KPIs* e *Pilotagem & Contingência*.
-   - **Onde está no código:** [`cockpit_occ_windows.html`](cockpit_occ_windows.html) (estrutura visual nas linhas `325–565` e motor JS nas linhas `567–1220`).
+   - **Como funciona:** roda inteiramente no navegador sem frameworks pesados nem bibliotecas externas da internet (funciona 100% *offline* em qualquer bancada de Pitch). Divide a operação em 3 colunas limpas: *Conexões & Rotas (incluindo VPN WireGuard)*, *Vídeo, KPIs & Telemetria Submarina em Tempo Real* e *Pilotagem & Contingência*.
+   - **Onde está no código:** [`cockpit_occ_windows.html`](cockpit_occ_windows.html) (estrutura visual e motor JS).
 2. **Sondagem Ativa de Alcance Multi-Rota e Proteção de Aba em Segundo Plano:**
-   - **Como funciona:** o navegador testa a cada `2,2 s` (`350 ms` de timeout via `AbortController`) quais IPs do Raspberry Pi são realmente alcançáveis a partir do Windows no momento (`wg0` `10.88.0.2`, Cabo `192.168.50.2` e Hotspot `wlan0`). Se o Windows desconectar do Hotspot, o painel evita enviar requisições para o IP inacessível do Wi-Fi. Além disso, o evento `visibilitychange` avisa imediatamente o servidor (`vis=0`) quando o operador troca de janela, evitando falsos disparos de perda de link.
-   - **Onde está no código:** funções `sondarAlcanceRotas()`, `obterAlvoControle()`, `obterUrlVideoDesejada()` e listener `visibilitychange` em [`cockpit_occ_windows.html`](cockpit_occ_windows.html).
-3. **Estatística em Tempo Real (`RTT`, Mediana `P50`, Percentil `P95`) e Cronômetro *Glass-to-Glass*:**
-   - **Como funciona:** cada comando mede o tempo real de ida e volta (`performance.now()`) até a confirmação física do ESP32 (`CMD_ACK`), mantendo janela deslizante de 120 amostras para calcular **P50** (valor típico) e **P95** (pior caso realista frente à meta `≤ 100 ms` e ao teto `≤ 150 ms`). O cronômetro `00:00.000` (`requestAnimationFrame`) permite apontar a câmera para o monitor e medir visualmente o atraso de vídeo fim a fim.
-   - **Onde está no código:** funções `calcP50P95Local()`, `enviarBotao()` e `loopCronometro()` em [`cockpit_occ_windows.html`](cockpit_occ_windows.html) + `calcular_p50_p95()` em [`rpi_servidor_borda.py`](rpi_servidor_borda.py).
+   - **Como funciona:** o navegador testa a cada `2,2 s` (`350 ms` de timeout via `AbortController`) quais IPs do Raspberry Pi são realmente alcançáveis a partir do Windows no momento (`wg0` `10.88.0.2`, Cabo/Fibra `192.168.50.2` e Hotspot Satélite `wlan0`). Se o Satélite cair, `sondarAlcanceRotas()` e `tratarErroStreamVideo()` comutam imediatamente o stream de vídeo e a operação **exclusivamente para a Fibra (`wg0` / `eth0`)**. Além disso, o evento `visibilitychange` avisa imediatamente o servidor (`vis=0`) quando o operador troca de janela, evitando falsos disparos de perda de link.
+   - **Onde está no código:** funções `sondarAlcanceRotas()`, `tratarErroStreamVideo()`, `obterAlvoControle()`, `obterUrlVideoDesejada()` e listener `visibilitychange` em [`cockpit_occ_windows.html`](cockpit_occ_windows.html).
+3. **Estatística em Tempo Real (`RTT`, `P50`, `P95`), Cronômetro *Glass-to-Glass* e Telemetria Submarina (`10 Hz`):**
+   - **Como funciona:** cada comando mede o tempo real de ida e volta (`performance.now()`) até a confirmação física do ESP32 (`CMD_ACK`), mantendo janela deslizante de 120 amostras para calcular **P50** e **P95** frente à meta `≤ 100 ms` e ao teto `≤ 150 ms`. Abaixo dos KPIs, o painel exibe em tempo real a **Telemetria Submarina do ROV** vinda do ESP32: **Profundidade e Setpoint (`m`)**, **Rumo e Pitch (`°`)**, **Tensão/Corrente e Temperatura da Água (`V · A · °C`)** e **Pulsos PWM dos Propulsores (`1100–1900 µs`)**.
+   - **Onde está no código:** funções `calcP50P95Local()`, `enviarBotao()`, `renderizar()` e `loopCronometro()` em [`cockpit_occ_windows.html`](cockpit_occ_windows.html) + `calcular_p50_p95()` em [`rpi_servidor_borda.py`](rpi_servidor_borda.py).
 
 ---
 
@@ -98,9 +98,9 @@ flowchart LR
    - **O problema que resolve:** quando se conecta um cabo Ethernet no Windows definindo um *Gateway Padrão* sem haver internet naquele cabo, o Windows tenta mandar todo o tráfego de internet pelo cabo e derruba a navegação do Wi-Fi.
    - **Como foi implementado:** no Raspberry Pi, a porta `eth0` recebe `192.168.50.2/24` com `ipv4.never-default yes` (NetworkManager) / `nogateway` (`dhcpcd`) e um servidor DHCP local (`dnsmasq`) configurado com **opções 3 (Gateway) e 6 (DNS) vazias**. No Windows, o adaptador USB-RJ45 recebe `192.168.50.1/24` sem gateway, mantendo o Wi-Fi 100% livre e simultâneo!
    - **Onde está no código:** [`configurar_cabo_direto_rpi.sh`](configurar_cabo_direto_rpi.sh) (no RPi 3) e [`01_configurar_cabo_direto_windows.ps1`](01_configurar_cabo_direto_windows.ps1) (no Windows).
-2. **Roteamento SD-WAN Assimétrico (Rota 4) e *Hot Failover* Sub-Segundo (`Auto SD-WAN`):**
-   - **Como funciona:** como cada meio físico possui seu próprio IP no RPi 3 (`eth0` / `wg0` vs. `wlan0`), a **Rota 4 Assimétrica** despacha comandos (`POST /api/action` na porta `:8095`) pelo Cabo/WireGuard enquanto consome o stream pesado de vídeo (`GET /video_feed` na porta `:8096`) pelo Wi-Fi do Celular Satélite! No modo **Auto SD-WAN**, se o cabo RJ45 for puxado da mão (`timeout > 420 ms` no cliente ou queda instantânea em `/sys/class/net/eth0/carrier` no RPi), os comandos migram automaticamente para o Celular Satélite (`WIFI_FAILOVER`) antes do watchdog de `1,50 s` da Rota 8 disparar!
-   - **Onde está no código:** `apiPost()` e `obterAlvoControle()` em [`cockpit_occ_windows.html`](cockpit_occ_windows.html); `_ler_carrier_linux()`, `MonitorRedeESistemaRPi` e `CoordenadorBordaRPi.registrar_heartbeat_occ()` em [`rpi_servidor_borda.py`](rpi_servidor_borda.py).
+2. **Roteamento SD-WAN Assimétrico (Rota 4) e *Hot Failover* Automático (`Auto SD-WAN`):**
+   - **Como funciona:** como cada meio físico possui seu próprio IP no RPi 3 (`eth0` / `wg0` vs. `wlan0`), a **Rota 4 Assimétrica** despacha comandos (`POST /api/action` na porta `:8095`) pela **Fibra + WireGuard (`10.88.0.2` / `192.168.50.2`)** enquanto consome o stream pesado de vídeo (`GET /video_feed` na porta `:8096`) pelo **Wi-Fi do Celular Satélite (`wlan0`)**! No modo **Auto SD-WAN**, **se o Satélite cair**, o painel detecta a queda imediatamente e migra o vídeo para operar **exclusivamente pela Fibra (`⚡ Failover ➔ Só Fibra`)** sem interromper a pilotagem (mantendo também proteção reversa caso o cabo sofra falha enquanto o Satélite estiver ativo).
+   - **Onde está no código:** `tratarErroStreamVideo()`, `apiPost()` e `obterUrlVideoDesejada()` em [`cockpit_occ_windows.html`](cockpit_occ_windows.html); `_ler_carrier_linux()`, `MonitorRedeESistemaRPi` e `CoordenadorBordaRPi.registrar_heartbeat_occ()` em [`rpi_servidor_borda.py`](rpi_servidor_borda.py).
 3. **Emulação de Distância Offshore (Aplicação e Kernel `tc netem`):**
    - **Como funciona:** permite testar na bancada os atrasos e jitters reais das rotas marítimas (`~44 ms` na Fibra/Cabo vs. `~110 ms` no Satélite LEO) tanto via chave no painel (descontando automaticamente o tempo serial local para precisão do RTT) quanto diretamente nas filas de pacotes do Kernel Linux (`tc qdisc ... netem`).
    - **Onde está no código:** `PERFIS_ROTAS` e `calcular_atraso_comando_s()` em [`rpi_servidor_borda.py`](rpi_servidor_borda.py) + [`configurar_tc_netem_rpi.sh`](configurar_tc_netem_rpi.sh).
@@ -155,8 +155,8 @@ flowchart LR
 
 | Tecnologia / Mecanismo | Etapa da Arquitetura | Arquivo(s) e Funções Principais |
 | :--- | :--- | :--- |
-| **Painel Simplificado, KPIs P50/P95 e Cronômetro Óptico** | Etapa 1 (OCC Windows) | [`cockpit_occ_windows.html`](cockpit_occ_windows.html) (`enviarBotao`, `calcP50P95Local`, `loopCronometro`) |
-| **Sonda de Alcance Multi-IP e *Hot Failover* Cliente** | Etapas 1 e 2 (OCC / SD-WAN) | [`cockpit_occ_windows.html`](cockpit_occ_windows.html) (`sondarAlcanceRotas`, `obterAlvoControle`, `apiPost`) |
+| **Painel Simplificado, Telemetria 10 Hz, KPIs P50/P95 e Cronômetro** | Etapa 1 (OCC Windows) | [`cockpit_occ_windows.html`](cockpit_occ_windows.html) (`renderizar`, `enviarBotao`, `calcP50P95Local`, `loopCronometro`) |
+| **Sonda Multi-IP e *Hot Failover* (Satélite ➔ Só Fibra / Bidirecional)** | Etapas 1 e 2 (OCC / SD-WAN) | [`cockpit_occ_windows.html`](cockpit_occ_windows.html) (`sondarAlcanceRotas`, `tratarErroStreamVideo`, `obterUrlVideoDesejada`, `apiPost`) |
 | **Cabo Direto RJ45 Sem Gateway + DHCP `dnsmasq` Isolado** | Etapa 2 (Rota 1 Física) | [`configurar_cabo_direto_rpi.sh`](configurar_cabo_direto_rpi.sh) e [`01_configurar_cabo_direto_windows.ps1`](01_configurar_cabo_direto_windows.ps1) |
 | **Emulação Offshore de Atraso/Jitter (`tc netem` e App)** | Etapa 2 (WAN Marítima) | [`configurar_tc_netem_rpi.sh`](configurar_tc_netem_rpi.sh) e `calcular_atraso_comando_s()` em [`rpi_servidor_borda.py`](rpi_servidor_borda.py) |
 | **Túnel VPN WireGuard (`ChaCha20-Poly1305`, `MTU 1420`)** | Etapa 3 (Segurança WAN) | [`04_configurar_wireguard.ps1`](04_configurar_wireguard.ps1), [`configurar_wireguard_rpi.sh`](configurar_wireguard_rpi.sh) e `rov_occ_windows.conf` |

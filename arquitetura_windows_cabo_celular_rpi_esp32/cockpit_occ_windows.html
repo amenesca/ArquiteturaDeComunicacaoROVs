@@ -169,7 +169,7 @@
     .video-stage {
       position: relative;
       width: 100%;
-      height: 315px;
+      height: 275px;
       background: #030811;
       border: 1px solid var(--border);
       border-radius: 10px;
@@ -219,6 +219,38 @@
     .kpi-top { font-size: 0.72rem; color: var(--muted); display: flex; justify-content: space-between; }
     .kpi-val { font-size: 1.25rem; font-weight: 800; margin: 3px 0 2px; font-variant-numeric: tabular-nums; }
     .kpi-sub { font-size: 0.70rem; color: var(--muted); }
+
+    /* Telemetria submarina em tempo real do ROV (ESP32) */
+    .telem-box {
+      background: #091526;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 11px;
+    }
+    .telem-header {
+      font-size: 0.74rem;
+      font-weight: 700;
+      color: var(--cyan);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 7px;
+    }
+    .telem-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+    @media (max-width: 860px) { .telem-grid { grid-template-columns: repeat(2, 1fr); } }
+    .telem-card {
+      background: var(--card);
+      border: 1px solid #224067;
+      border-radius: 8px;
+      padding: 7px 9px;
+    }
+    .telem-lbl { font-size: 0.68rem; color: var(--muted); }
+    .telem-val { font-size: 0.96rem; font-weight: 800; color: #f8fafc; margin: 2px 0 1px; font-variant-numeric: tabular-nums; }
+    .telem-sub { font-size: 0.67rem; color: #7dd3fc; font-variant-numeric: tabular-nums; }
 
     /* Coluna 3: Banner didático + Teclado + 8 LEDs + Testes de Contingência */
     .status-banner {
@@ -397,7 +429,7 @@
 
       <button id="btnRotaAuto" class="btn-route" onclick="selecionarRota('AUTO_SDWAN')">
         <span class="r-name">🔄 Auto SD-WAN (Failover Automático)</span>
-        <span class="r-desc">Se puxar o cabo RJ45, muda sozinho para o Satélite!</span>
+        <span class="r-desc">Se o Satélite cair, muda exclusivamente para a Fibra!</span>
       </button>
     </div>
 
@@ -449,7 +481,7 @@
     </details>
 
     <div class="video-stage">
-      <img id="camStreamImg" alt="Vídeo ao vivo do ROV" />
+      <img id="camStreamImg" alt="Vídeo ao vivo do ROV" onerror="tratarErroStreamVideo()" />
       <div id="camPlaceholder">
         <div style="font-size:1.5rem; margin-bottom:6px;">📷</div>
         <b>Câmera pronta para iniciar</b><br/>
@@ -484,6 +516,35 @@
         <div class="kpi-top"><span>Taxa de Vídeo</span></div>
         <div id="valFps" class="kpi-val" style="color:#7dd3fc;">0.0 FPS</div>
         <div id="subVideoMbps" class="kpi-sub">0.00 Mbps &middot; aguardando câmera</div>
+      </div>
+    </div>
+
+    <div class="telem-box">
+      <div class="telem-header">
+        <span>📡 Telemetria Submarina em Tempo Real do ROV (ESP32)</span>
+        <span id="lblTelemMeta" style="font-size:0.69rem; color:#94a3b8; font-weight:600;">Malha 50 Hz &middot; Chip: -- µs</span>
+      </div>
+      <div class="telem-grid">
+        <div class="telem-card">
+          <div class="telem-lbl">Profundidade</div>
+          <div id="valDepth" class="telem-val" style="color:#38bdf8;">18.50 m</div>
+          <div id="subSpDepth" class="telem-sub">Setpoint: 18.50 m</div>
+        </div>
+        <div class="telem-card">
+          <div class="telem-lbl">Rumo / Atitude</div>
+          <div id="valHeading" class="telem-val" style="color:#fcd34d;">142.0°</div>
+          <div id="subPitch" class="telem-sub">Pitch: 0.0°</div>
+        </div>
+        <div class="telem-card">
+          <div class="telem-lbl">Energia &amp; Ambiente</div>
+          <div id="valBatCorr" class="telem-val" style="color:#34d399;">15.20 V &middot; 1.8 A</div>
+          <div id="subTempAgua" class="telem-sub">Água: 16.4 °C</div>
+        </div>
+        <div class="telem-card">
+          <div class="telem-lbl">Propulsores PWM</div>
+          <div id="valPwms" class="telem-val" style="color:#e9d5ff; font-size:0.86rem;">1500 / 1500 / 1500</div>
+          <div class="telem-sub">Esq / Dir / Vert (µs)</div>
+        </div>
       </div>
     </div>
   </div>
@@ -859,7 +920,11 @@
     document.getElementById("camPlaceholder").style.display = "none";
   }
 
-  async function pararCamera() {
+  function pararCamera() {
+    pararCameraAsync();
+  }
+
+  async function pararCameraAsync() {
     videoAtivoUi = false;
     videoStreamSrcAtual = "";
     await apiPost({ action: "STOP_VIDEO" });
@@ -867,6 +932,18 @@
     img.src = "";
     img.style.display = "none";
     document.getElementById("camPlaceholder").style.display = "block";
+  }
+
+  function tratarErroStreamVideo() {
+    if (!videoAtivoUi || !estadoRpi.video_ativo) return;
+    if (estadoRpi.wifi_vid_url && videoStreamSrcAtual.startsWith(estadoRpi.wifi_vid_url)) {
+      wifiAlcanceWin = false;
+      const fallbackFibra = obterUrlVideoDesejada();
+      if (fallbackFibra && fallbackFibra !== videoStreamSrcAtual) {
+        videoStreamSrcAtual = fallbackFibra;
+        document.getElementById("camStreamImg").src = `${fallbackFibra}?t=${Date.now()}`;
+      }
+    }
   }
 
   function alternarAutoProtVideo() {
@@ -964,6 +1041,12 @@
           data.output_acao || `Verifique a porta USB do ESP32 (${data.origem || "sem resposta"}) ou clique em 🔄 Resetar ESP32.`;
       } else if (data.leds) {
         atualizarEspelhoLeds(data.leds);
+        if (Array.isArray(data.pwm_us) && data.pwm_us.length >= 3) {
+          document.getElementById("valPwms").textContent = `${data.pwm_us[0]} / ${data.pwm_us[1]} / ${data.pwm_us[2]}`;
+        }
+        if (typeof data.esp_proc_us === "number" && data.esp_proc_us > 0) {
+          document.getElementById("lblTelemMeta").textContent = `Malha 50 Hz · Chip: ${data.esp_proc_us} µs`;
+        }
         atualizarBannerEstado(
           typeof data.estado === "number" ? data.estado : 0,
           !!data.auth_revoked,
@@ -1087,15 +1170,25 @@
     document.getElementById("chkEmularOffshore").checked = !!st.emular_atraso_offshore;
 
     const usandoWgAgora = !!(wgOk && st.usar_wireguard !== false);
-    const emFailover = !!(st.failover_sdwan_ativo || st.failover_fisico_ativo || failoverLocalCaboCaiu);
-    const nomePrimCmd = usandoWgAgora ? "VPN WireGuard (10.88.0.2)" : "Cabo Direto (RJ45)";
-    const viaCmdTxt = (st.rota_efetiva === "ROTA_2" || emFailover) ? "Celular Satélite (Wi-Fi)" : nomePrimCmd;
-    const viaVidTxt = (st.rota_efetiva === "ROTA_1")
+    const emFailoverCabo = !!(st.failover_sdwan_ativo || st.failover_fisico_ativo || failoverLocalCaboCaiu);
+    const emFailoverSatParaFibra = !emFailoverCabo && (st.modo_rota === "AUTO_SDWAN" || st.modo_rota === "ROTA_4_ASSIMETRICA") && !wifiOk && (caboOk || wgOk);
+    const emFailover = emFailoverCabo || emFailoverSatParaFibra;
+    const nomePrimCmd = usandoWgAgora ? "Fibra + WireGuard (10.88.0.2)" : "Fibra / Cabo Direto (RJ45)";
+    const viaCmdTxt = ((st.rota_efetiva === "ROTA_2" || emFailoverCabo) && wifiOk) ? "Celular Satélite (Wi-Fi)" : nomePrimCmd;
+    const viaVidTxt = (st.rota_efetiva === "ROTA_1" || !wifiOk)
       ? nomePrimCmd
-      : (wifiOk ? "Celular Satélite (Wi-Fi)" : nomePrimCmd);
-    document.getElementById("flowSummary").innerHTML = emFailover
-      ? `⚡ <b>Failover Ativo:</b> Cabo indisponível &rarr; Comando e Vídeo no <b>Celular Satélite</b>!`
-      : `<b>Agora:</b> Comando por <b>${viaCmdTxt}</b> &middot; Vídeo por <b>${viaVidTxt}</b>`;
+      : "Celular Satélite (Wi-Fi)";
+
+    if (emFailoverSatParaFibra) {
+      document.getElementById("flowSummary").innerHTML =
+        `⚡ <b>Failover Ativo:</b> Satélite indisponível &rarr; Operando exclusivamente pela <b>${nomePrimCmd}</b>!`;
+    } else if (emFailoverCabo) {
+      document.getElementById("flowSummary").innerHTML =
+        `⚡ <b>Failover Ativo:</b> Cabo indisponível &rarr; Comando e Vídeo no <b>Celular Satélite</b>!`;
+    } else {
+      document.getElementById("flowSummary").innerHTML =
+        `<b>Agora:</b> Comando por <b>${viaCmdTxt}</b> &middot; Vídeo por <b>${viaVidTxt}</b>`;
+    }
 
     // 3) Badges superiores enxutos
     const rpiB = document.getElementById("rpiBadge");
@@ -1120,11 +1213,13 @@
     const rtB = document.getElementById("routeBadge");
     rtB.className = emFailover ? "badge b-warn" : "badge b-info";
     const nomesCurto = {
-      "ROTA_1": "Rota 1: Só Cabo",
+      "ROTA_1": "Rota 1: Só Fibra",
       "ROTA_2": "Rota 2: Só Satélite",
-      "ROTA_4_ASSIMETRICA": "Rota 4: Cabo + Satélite"
+      "ROTA_4_ASSIMETRICA": "Rota 4: Fibra + Satélite"
     };
-    rtB.textContent = emFailover ? "⚡ Failover ➔ Satélite" : (nomesCurto[st.rota_efetiva] || st.rota_efetiva);
+    rtB.textContent = emFailoverSatParaFibra
+      ? "⚡ Failover ➔ Só Fibra"
+      : (emFailoverCabo ? "⚡ Failover ➔ Satélite" : (nomesCurto[st.rota_efetiva] || st.rota_efetiva));
 
     const usb = document.getElementById("usbBadge");
     if (st.esp32_conectado && st.esp32_telemetria_ativa) {
@@ -1166,6 +1261,25 @@
       elP.style.color = corPorRtt(Number(st.rtt_p95_ms));
       document.getElementById("subAmostras").textContent = `${st.rtt_amostras} comandos medidos`;
     }
+
+    // Telemetria Submarina em Tempo Real (ESP32 -> RPi 3 -> Cockpit)
+    if (typeof st.depth_m === "number") {
+      document.getElementById("valDepth").textContent = `${Number(st.depth_m).toFixed(2)} m`;
+      document.getElementById("subSpDepth").textContent = `Setpoint: ${Number(st.sp_depth_m ?? st.depth_m).toFixed(2)} m`;
+    }
+    if (typeof st.heading_deg === "number") {
+      document.getElementById("valHeading").textContent = `${Number(st.heading_deg).toFixed(1)}°`;
+      document.getElementById("subPitch").textContent = `Pitch: ${Number(st.pitch_deg || 0).toFixed(1)}°`;
+    }
+    if (typeof st.bateria_v === "number") {
+      document.getElementById("valBatCorr").textContent = `${Number(st.bateria_v).toFixed(2)} V · ${Number(st.corrente_a || 0).toFixed(1)} A`;
+      document.getElementById("subTempAgua").textContent = `Água: ${Number(st.temp_agua_c || 0).toFixed(1)} °C`;
+    }
+    if (Array.isArray(st.pwm_us) && st.pwm_us.length >= 3) {
+      document.getElementById("valPwms").textContent = `${st.pwm_us[0]} / ${st.pwm_us[1]} / ${st.pwm_us[2]}`;
+    }
+    document.getElementById("lblTelemMeta").textContent =
+      `Malha 50 Hz · Chip: ${st.esp_proc_us || 0} µs`;
 
     // 5) Banner didático, 8 LEDs e botões de teste
     if (st.leds) atualizarEspelhoLeds(st.leds);
