@@ -414,12 +414,12 @@
     <div class="route-stack">
       <button id="btnRota1" class="btn-route" onclick="selecionarRota('ROTA_1')">
         <span class="r-name">🔌 Rota 1 — Só Cabo Direto</span>
-        <span class="r-desc">Comando e vídeo pelo cabo RJ45 (Meta &le; 100 ms)</span>
+        <span class="r-desc">Comando e vídeo pelo cabo RJ45 (Ideal &lt; 80 ms)</span>
       </button>
 
       <button id="btnRota2" class="btn-route" onclick="selecionarRota('ROTA_2')">
         <span class="r-name">🛰️ Rota 2 — Só Satélite (Celular Wi-Fi)</span>
-        <span class="r-desc">Comando e vídeo sem fio pelo Celular 1 (Teto &le; 150 ms)</span>
+        <span class="r-desc">Comando e vídeo sem fio pelo Celular 1 (Contingência LEO)</span>
       </button>
 
       <button id="btnRota4" class="btn-route active" onclick="selecionarRota('ROTA_4_ASSIMETRICA')">
@@ -444,7 +444,7 @@
 
     <label class="switch-row">
       <input type="checkbox" id="chkEmularOffshore" onchange="alternarEmulacaoOffshore()" />
-      <span>🌊 Simular distância marítima (~44 ms Cabo / ~110 ms Satélite)</span>
+      <span>🌊 Simular distância marítima offshore (Fibra vs. Satélite)</span>
     </label>
   </div>
 
@@ -498,9 +498,9 @@
 
     <div class="kpi-trio">
       <div class="kpi-card">
-        <div class="kpi-top"><span>Latência Comando (RTT)</span><span>&le; 100 ms</span></div>
+        <div class="kpi-top"><span>Latência Comando (RTT)</span><span>&lt; 80 ms</span></div>
         <div id="valRttTotal" class="kpi-val" style="color:#34d399;">-- ms</div>
-        <div id="subRttDetalhe" class="kpi-sub">Meta &le; 100 ms | Teto SLA &le; 150 ms</div>
+        <div id="subRttDetalhe" class="kpi-sub">Ideal &lt; 80 ms | Teto SLA &le; 100 ms</div>
       </div>
 
       <div class="kpi-card">
@@ -603,7 +603,7 @@
           ✅ <b>Operação Normal</b><br/><span style="font-size:0.68rem; color:var(--muted);">Limpa todas as falhas</span>
         </button>
         <button id="btnDegradarCabo" class="btn-test" onclick="alternarDegradacaoCabo()">
-          📡 <b>Cabo Lento (&gt;150 ms)</b><br/><span style="font-size:0.68rem; color:var(--muted);">Testa Failover SD-WAN</span>
+          📡 <b>Cabo Lento (&gt;100 ms)</b><br/><span style="font-size:0.68rem; color:var(--muted);">Testa Failover SD-WAN</span>
         </button>
         <button id="btnFVid" class="btn-test" onclick="setFalha('FAULT_VIDEO_FREEZE')">
           ❄️ <b>Congelar Câmera</b><br/><span style="font-size:0.68rem; color:var(--muted);">Bloqueia avanço (W)</span>
@@ -672,8 +672,8 @@
   let degradarCaboAtivo = false;
 
   function corPorRtt(ms) {
-    if (ms <= 100) return "#34d399";
-    if (ms <= 150) return "#fbbf24";
+    if (ms < 80) return "#34d399";
+    if (ms <= 100) return "#fbbf24";
     return "#f87171";
   }
 
@@ -966,7 +966,7 @@
       box.style.background = "rgba(245,158,11,0.15)";
       box.style.color = "#fef3c7";
       tit.textContent = "⚠️ Estado 1 — Modo Protegido (Avanço W Bloqueado)";
-      txt.textContent = "Câmera congelou ou latência passou de 150 ms: o ROV bloqueia o avanço para não colidir às cegas!";
+      txt.textContent = "Câmera congelou ou latência acima do teto (SLA): o ROV bloqueia o avanço para não colidir às cegas!";
     } else if (estado === 2) {
       box.style.borderLeftColor = "#ef4444";
       box.style.background = "rgba(239,68,68,0.18)";

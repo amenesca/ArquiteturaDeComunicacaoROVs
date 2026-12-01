@@ -32,7 +32,7 @@ Pasta: `arquitetura_windows_cabo_celular_rpi_esp32/`
 
 ### ❓ 3. "E o atraso do vídeo, como vocês provam na prática quanto tempo a imagem demora?"
 - 🗣️ **Resposta pronta para falar:**  
-  *"Colocamos um cronômetro de milissegundos (`00:00.000`) rodando a 60 quadros por segundo logo abaixo do vídeo. Basta apontar a câmera do celular para esse relógio e tirar um print da tela: subtraindo o horário real do horário que aparece filmado dentro do vídeo, temos a latência visual exata de ponta a ponta (Glass-to-Glass), sem chute."*
+  *"Colocamos um cronômetro de milissegundos (`00:00.000`) na própria tela. Quando apontamos a câmera do celular para esse cronômetro e tiramos um print da tela, aparecem dois horários na mesma foto: o horário real do cronômetro embaixo (por exemplo, `01:15.500`) e o horário que já foi filmado e voltou no vídeo (por exemplo, `01:15.320`). Fazendo `500 − 320`, provamos na hora que o vídeo levou exatamente **`180 ms`** do vidro da câmera até a tela do piloto — e sem acumular atraso, porque o Raspberry Pi descarta quadros velhos e sempre entrega só a foto mais nova."*
 
 ---
 
